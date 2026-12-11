@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { enhance } from '$app/forms';
 
 	let { data, form } = $props();
@@ -25,15 +26,13 @@
 
 	// All trades the user can pick from: pre-selected (from Trade Log) + available (not yet linked)
 	const allPickerTrades = $derived.by(() => {
-		const byId = new Map<string, any>();
-		for (const t of data.selectedTradeDocs ?? []) byId.set(t._id, t);
-		for (const t of data.availableTrades ?? []) byId.set(t._id, t);
-		return [...byId.values()];
+		const all = [...(data.selectedTradeDocs ?? []), ...(data.availableTrades ?? [])];
+		return all.filter((t, i) => all.findIndex((x) => x._id === t._id) === i);
 	});
 
 	const availableTrades = $derived(
 		allPickerTrades.filter(
-			(t: any) =>
+			(t) =>
 				!selectedTradeIds.has(t._id) &&
 				(search === '' ||
 					`${t.date} ${t.coin ?? ''} ${t.position ?? ''} ${t.strategy ?? ''}`
@@ -42,20 +41,18 @@
 		)
 	);
 
-	const selectedTrades = $derived(allPickerTrades.filter((t: any) => selectedTradeIds.has(t._id)));
+	const selectedTrades = $derived(allPickerTrades.filter((t) => selectedTradeIds.has(t._id)));
 
 	// Derived net PnL of selected trades → auto-fill amount lost when not manually set
 	let manualAmount = $state(false);
-	const selectedNetPnl = $derived(
-		selectedTrades.reduce((s: number, t: any) => s + (t.pnl ?? 0), 0)
-	);
+	const selectedNetPnl = $derived(selectedTrades.reduce((s: number, t) => s + (t.pnl ?? 0), 0));
 
 	function toggleTrade(id: string) {
 		if (selectedTradeIds.has(id)) selectedTradeIds.delete(id);
 		else selectedTradeIds.add(id);
 		// Re-derive amount lost from selection unless user typed a custom value
 		if (!manualAmount) {
-			const net = selectedTrades.reduce((s: number, t: any) => s + (t.pnl ?? 0), 0);
+			const net = selectedTrades.reduce((s: number, t) => s + (t.pnl ?? 0), 0);
 			amount_lost = Math.max(0, -net) || null;
 		}
 	}
@@ -69,7 +66,7 @@
 
 <div style="padding:1.5rem;max-width:600px;">
 	<div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.5rem;">
-		<a href="/liquidations" class="link-muted">← Liquidations</a>
+		<a href={resolve('/liquidations')} class="link-muted">← Liquidations</a>
 		<h1 class="page-title">Log Liquidation</h1>
 	</div>
 
@@ -98,7 +95,9 @@
 					>{initial!.count} trade{initial!.count > 1 ? 's' : ''} linked</span
 				>
 			</div>
-			<a href="/trades" style="font-size:0.8rem;color:var(--accent);text-decoration:underline;"
+			<a
+				href={resolve('/trades')}
+				style="font-size:0.8rem;color:var(--accent);text-decoration:underline;"
 				>View in Trade Log →</a
 			>
 		</div>
@@ -148,7 +147,7 @@
 										: 'No trades found. Add trades in the Trade Log first.'}
 								</div>
 							{:else}
-								{#each availableTrades as t}
+								{#each availableTrades as t (t._id)}
 									<button
 										type="button"
 										onclick={() => {
@@ -178,7 +177,7 @@
 
 				{#if selectedTrades.length > 0}
 					<div style="display:flex;flex-wrap:wrap;gap:0.375rem;margin-top:0.5rem;">
-						{#each selectedTrades as t}
+						{#each selectedTrades as t (t._id)}
 							<span
 								style="display:inline-flex;align-items:center;gap:0.375rem;padding:0.25rem 0.5rem;border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);border-radius:0.375rem;background:color-mix(in srgb,var(--accent) 8%,transparent);font-size:0.75rem;color:var(--text-primary);"
 							>
@@ -215,7 +214,7 @@
 				<div>
 					<label class="form-label">Position</label>
 					<div style="display:flex;gap:0.5rem;">
-						{#each ['Long', 'Short', ''] as const as p}
+						{#each ['Long', 'Short', ''] as const as p (p)}
 							<button
 								type="button"
 								onclick={() => (position = p)}
@@ -306,7 +305,7 @@
 					{loading ? 'Saving…' : 'Log Liquidation'}
 				</button>
 				<a
-					href="/liquidations"
+					href={resolve('/liquidations')}
 					style="padding:0.625rem 1rem;border:1px solid var(--border);border-radius:0.5rem;background:transparent;color:var(--text-muted);font-size:0.875rem;text-decoration:none;display:inline-flex;align-items:center;"
 					>Cancel</a
 				>

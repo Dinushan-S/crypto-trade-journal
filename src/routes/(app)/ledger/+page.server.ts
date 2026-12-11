@@ -4,8 +4,8 @@ import { api } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 
 export const load: PageServerLoad = async ({ locals: { convex } }) => {
-	const entries: any[] = await convex.query(api.ledger.getLedgerWithTracking, {}).catch(() => []);
-	return { entries: entries.map((e: any) => ({ ...e, id: e._id })) };
+	const entries = await convex.query(api.ledger.getLedgerWithTracking, {}).catch(() => []);
+	return { entries: entries.map((e) => ({ ...e, id: e._id })) };
 };
 
 export const actions: Actions = {
@@ -17,8 +17,8 @@ export const actions: Actions = {
 				depositId: depositId as Id<'ledger'>
 			});
 			return { success: true };
-		} catch (err: any) {
-			return { error: err.message };
+		} catch (err) {
+			return { error: err instanceof Error ? err.message : String(err) };
 		}
 	},
 
@@ -38,8 +38,8 @@ export const actions: Actions = {
 				}))
 			});
 			return { success: true };
-		} catch (err: any) {
-			return { error: err.message };
+		} catch (err) {
+			return { error: err instanceof Error ? err.message : String(err) };
 		}
 	},
 
@@ -81,8 +81,15 @@ export const actions: Actions = {
 				source: 'manual'
 			});
 			return { success: true };
-		} catch (err: any) {
-			return fail(500, { error: err.message || 'Failed to add ledger entry.' });
+		} catch (err) {
+			return fail(500, {
+				error:
+					err instanceof Error
+						? err instanceof Error
+							? err.message
+							: String(err)
+						: 'Failed to add ledger entry.'
+			});
 		}
 	},
 
@@ -91,7 +98,7 @@ export const actions: Actions = {
 		const id = form.get('id') as string;
 		if (!id) return fail(400, { error: 'Missing ledger entry id.' });
 
-		const updates: Record<string, any> = {};
+		const updates: Record<string, unknown> = {};
 		const numFields = [
 			'fiat_sent',
 			'usd_fee',
@@ -123,8 +130,15 @@ export const actions: Actions = {
 		try {
 			await convex.mutation(api.ledger.updateLedgerEntry, { id: id as Id<'ledger'>, ...updates });
 			return { success: true };
-		} catch (err: any) {
-			return fail(500, { error: err.message || 'Failed to update ledger entry.' });
+		} catch (err) {
+			return fail(500, {
+				error:
+					err instanceof Error
+						? err instanceof Error
+							? err.message
+							: String(err)
+						: 'Failed to update ledger entry.'
+			});
 		}
 	},
 
@@ -145,8 +159,15 @@ export const actions: Actions = {
 				});
 			}
 			return { success: true };
-		} catch (err: any) {
-			return fail(500, { error: err.message || 'Failed to reset.' });
+		} catch (err) {
+			return fail(500, {
+				error:
+					err instanceof Error
+						? err instanceof Error
+							? err.message
+							: String(err)
+						: 'Failed to reset.'
+			});
 		}
 	}
 };

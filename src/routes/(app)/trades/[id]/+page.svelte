@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import { goto } from '$app/navigation';
 	import { enhance } from '$app/forms';
@@ -10,6 +11,8 @@
 	let saving = $state(false);
 	let showDeleteConfirm = $state(false);
 
+	// ponytail: grouped and single trades share this view untyped; add a TradeView type to drop the `any`.
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	const trade = $derived(data.trade as any);
 	const groupLockedFields = [
 		'coin',
@@ -41,7 +44,7 @@
 	});
 
 	$effect(() => {
-		if (form?.deleted) goto('/trades');
+		if (form?.deleted) goto(resolve('/trades'));
 		if (form?.success) {
 			editing = false;
 		}
@@ -117,7 +120,7 @@
 	<!-- Header -->
 	<div class="page-header">
 		<div style="display:flex;align-items:center;gap:1rem;">
-			<a href="/trades" class="link-muted">← Trades</a>
+			<a href={resolve('/trades')} class="link-muted">← Trades</a>
 			<div>
 				<div style="display:flex;align-items:center;gap:0.75rem;">
 					<h1 class="page-title">{trade.coin}</h1>
@@ -156,13 +159,13 @@
 			{#if !trade.is_group && trade.source !== 'combined_notes'}
 				<a
 					href={data.liquidationId
-						? '/liquidations/' + data.liquidationId + '?edit'
-						: '/liquidations/new?tradeIds=' + encodeURIComponent(trade.id)}
+						? resolve(`/liquidations/${data.liquidationId}?edit`)
+						: resolve(`/liquidations/new?tradeIds=${encodeURIComponent(trade.id)}`)}
 					class="btn-ghost">{data.liquidationId ? 'Edit Liquidation' : 'Log Liquidation'}</a
 				>
 			{/if}
 			<a
-				href="/mistakes/new?trade_id={trade.id}"
+				href="{resolve('/mistakes/new')}?trade_id={trade.id}"
 				style="padding:0.5rem 0.875rem;border:1px solid var(--accent);border-radius:0.5rem;background:color-mix(in srgb, var(--accent) 12%, transparent);color:var(--accent);font-size:0.875rem;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:0.375rem;"
 			>
 				<svg
@@ -216,10 +219,14 @@
 		</p>
 	{/if}
 	{#if trade.combined_notes_id}<p style="margin-bottom:1rem;">
-			<a href="/trades/{trade.combined_notes_id}">View shared notes from an earlier combination</a>
+			<a href={resolve('/(app)/trades/[id]', { id: trade.combined_notes_id ?? '' })}
+				>View shared notes from an earlier combination</a
+			>
 		</p>{/if}
 	{#if trade.parent_trade_id}<p style="margin-bottom:1rem;">
-			This is an individual close. <a href="/trades/{trade.parent_trade_id}">View combined trade</a
+			This is an individual close. <a
+				href={resolve('/(app)/trades/[id]', { id: trade.parent_trade_id ?? '' })}
+				>View combined trade</a
 			>. Undo Combine before deleting or changing its coin/direction.
 		</p>{/if}
 	{#if trade.source === 'combined_notes'}<p style="margin-bottom:1rem;">
@@ -257,14 +264,14 @@
 						></thead
 					>
 					<tbody
-						>{#each trade.partial_closes as c}<tr>
+						>{#each trade.partial_closes as c (c._id)}<tr>
 								<td
 									>{formatDate(c.date_closed ?? c.date)}
 									{c.time_closed ?? (c.source === 'futures_import' ? c.time : '') ?? ''}</td
 								><td>{c.quantity}</td><td>{c.exit_price ?? 'Unknown'}</td><td
 									>{formatPnl(c.pnl, data.lkr?.rate)}</td
 								><td>{formatCurrency(c.fee)}</td><td>{c.liquidated ? 'Yes' : 'No'}</td><td
-									><a href="/trades/{c._id}">View / Edit</a></td
+									><a href={resolve('/(app)/trades/[id]', { id: c._id })}>View / Edit</a></td
 								>
 							</tr>{/each}</tbody
 					>
@@ -357,7 +364,7 @@
 		>
 			<div class="card-lg">
 				<div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1rem;">
-					{#each editFields as [label, name, type]}
+					{#each editFields as [label, name, type] (name)}
 						{#if !trade.is_group || !groupLockedFields.includes(name)}
 							<div>
 								<label class="form-label">{label}</label>
@@ -415,7 +422,7 @@
 						Timeframes
 					</div>
 					<div style="display:flex;flex-wrap:wrap;gap:0.375rem;">
-						{#each timeframes as tf}
+						{#each timeframes as tf (tf)}
 							{@const active = (trade.timeframes ?? []).includes(tf)}
 							<label
 								style="padding:0.25rem 0.625rem;border-radius:0.375rem;border:1px solid {active
@@ -440,7 +447,7 @@
 				</div>
 
 				<!-- Textareas -->
-				{#each textareaFields as [label, name]}
+				{#each textareaFields as [label, name] (name)}
 					<div style="margin-bottom:1rem;">
 						<label class="form-label">{label}</label>
 						<textarea {name} rows="3" class="input-inline" style="resize:vertical;"
@@ -467,7 +474,7 @@
 		<!-- Read-only detail view -->
 		<div class="card-lg">
 			<div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;">
-				{#each detailRows as [label, val]}
+				{#each detailRows as [label, val] (label)}
 					<div>
 						<div class="field-label-tight">{label}</div>
 						<div

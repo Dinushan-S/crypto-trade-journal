@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import type { SubmitFunction } from '@sveltejs/kit';
 	import Modal from '$lib/components/Modal.svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -19,10 +21,6 @@
 	}
 	function expectedFiat(e: LedgerEntry) {
 		return usdReleased(e) * (e.usd_rate ?? 0);
-	}
-	function effectiveRate(e: LedgerEntry) {
-		if (!e.usd_received || !e.fiat_sent) return null;
-		return e.fiat_sent / e.usd_received;
 	}
 
 	// Date filtering (client-side — the whole ledger is already loaded)
@@ -65,7 +63,6 @@
 	let netLkr = $derived(totalLkrIn - totalLkrOut);
 
 	// Lock tracking UI state
-	let lockInputs = $state<Record<string, string>>({});
 	let releaseOpen = $state<string | null>(null);
 	let releaseInputs = $state<Record<string, Record<string, string>>>({});
 
@@ -83,7 +80,7 @@
 	let pagedDeposits = $derived(deposits.slice((depPage - 1) * pageSize, depPage * pageSize));
 	let pagedWithdrawals = $derived(withdrawals.slice((wdPage - 1) * pageSize, wdPage * pageSize));
 
-	function pageButtons(total: number, page: number) {
+	function pageButtons(total: number) {
 		const count = Math.max(1, Math.ceil(total / pageSize));
 		if (count <= 1) return [];
 		return Array.from({ length: count }, (_, i) => i + 1);
@@ -95,16 +92,16 @@
 		wdPage = Math.min(Math.max(1, p), Math.max(1, Math.ceil(withdrawals.length / pageSize)));
 	}
 
-	const inlineForm =
+	const inlineForm: SubmitFunction =
 		() =>
-		async ({ update }: any) => {
+		async ({ update }) => {
 			await update();
 			await invalidateAll();
 		};
 
 	// Quick add / quick edit modal
 	let addOpen = $state(false);
-	let editEntry = $state<any | null>(null);
+	let editEntry = $state<LedgerEntry | null>(null);
 	let resetOpen = $state(false);
 	const closeModal = () => {
 		addOpen = false;
@@ -112,9 +109,9 @@
 		resetOpen = false;
 	};
 
-	const modalEnhance =
+	const modalEnhance: SubmitFunction =
 		() =>
-		async ({ result, update }: any) => {
+		async ({ result, update }) => {
 			await update({ reset: false });
 			if (result.type !== 'success') return;
 			await invalidateAll();
@@ -131,10 +128,10 @@
 	$effect(() => {
 		if (page.url.searchParams.has('add')) {
 			openAdd();
-			goto('/ledger', { replaceState: true, noScroll: true, keepFocus: true });
+			goto(resolve('/ledger'), { replaceState: true, noScroll: true, keepFocus: true });
 		}
 	});
-	function openEdit(e: any) {
+	function openEdit(e: LedgerEntry) {
 		editEntry = e;
 		syncModalType();
 		addOpen = true;
@@ -176,7 +173,7 @@
 		</div>
 		<div style="display:flex;gap:0.5rem;">
 			<a
-				href="/ledger/import"
+				href={resolve('/ledger/import')}
 				style="padding:0.5rem 0.875rem;border:1px solid var(--border);border-radius:0.5rem;color:var(--text-muted);text-decoration:none;font-size:0.875rem;display:inline-flex;align-items:center;gap:0.375rem;"
 			>
 				Import C2C
@@ -192,7 +189,7 @@
 
 	<!-- Date filter -->
 	<div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;margin-bottom:1rem;">
-		{#each [['day', 'Today'], ['week', 'This Week'], ['month', 'This Month'], ['custom', 'Custom']] as [p, label]}
+		{#each [['day', 'Today'], ['week', 'This Week'], ['month', 'This Month'], ['custom', 'Custom']] as [p, label] (p)}
 			<button onclick={() => setPeriod(p as Period)} class="btn-sm" aria-pressed={period === p}
 				>{label}</button
 			>
@@ -217,7 +214,7 @@
 	<div
 		style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0.75rem;margin-bottom:1.5rem;"
 	>
-		{#each [['Total LKR In', `LKR ${totalLkrIn.toLocaleString('en-US', { maximumFractionDigits: 0 })}`, 'var(--loss)'], ['Total LKR Out', `LKR ${totalLkrOut.toLocaleString('en-US', { maximumFractionDigits: 0 })}`, 'var(--win)'], ['Net LKR Contribution', `LKR ${netLkr.toLocaleString('en-US', { maximumFractionDigits: 0 })}`, netLkr >= 0 ? 'var(--win)' : 'var(--loss)'], ['Total USD Deposited', `$${totalUsdDeposited.toFixed(2)}`, 'var(--loss)'], ['Total USD Withdrawn', `$${totalUsdWithdrawn.toFixed(2)}`, 'var(--win)'], ['Net USD Position', `$${netUsd.toFixed(2)}`, netUsd >= 0 ? 'var(--win)' : 'var(--loss)']] satisfies [string, string, string][] as item}
+		{#each [['Total LKR In', `LKR ${totalLkrIn.toLocaleString('en-US', { maximumFractionDigits: 0 })}`, 'var(--loss)'], ['Total LKR Out', `LKR ${totalLkrOut.toLocaleString('en-US', { maximumFractionDigits: 0 })}`, 'var(--win)'], ['Net LKR Contribution', `LKR ${netLkr.toLocaleString('en-US', { maximumFractionDigits: 0 })}`, netLkr >= 0 ? 'var(--win)' : 'var(--loss)'], ['Total USD Deposited', `$${totalUsdDeposited.toFixed(2)}`, 'var(--loss)'], ['Total USD Withdrawn', `$${totalUsdWithdrawn.toFixed(2)}`, 'var(--win)'], ['Net USD Position', `$${netUsd.toFixed(2)}`, netUsd >= 0 ? 'var(--win)' : 'var(--loss)']] satisfies [string, string, string][] as item (item[0])}
 			<div class="card-sm">
 				<div
 					style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.5rem;"
@@ -236,7 +233,7 @@
 	<!-- Tabs -->
 	<div style="display:flex;gap:0;border-bottom:2px solid var(--border);margin-bottom:1rem;">
 		<!-- {#each [['all','All'], ['deposits','Deposits'], ['withdrawals','Withdrawals']] as [tab, label]} -->
-		{#each [['deposits', 'Deposits'], ['withdrawals', 'Withdrawals']] as [tab, label]}
+		{#each [['deposits', 'Deposits'], ['withdrawals', 'Withdrawals']] as [tab, label] (tab)}
 			<button
 				onclick={() => (activeTab = tab as 'all' | 'deposits' | 'withdrawals')}
 				style="padding:0.625rem 1rem;border:none;background:transparent;font-size:0.875rem;font-weight:{activeTab ===
@@ -256,8 +253,9 @@
 	<div class="card-flush">
 		{#if visibleEntries.length === 0}
 			<div class="empty-cell">
-				No entries yet. <a href="/ledger/import" style="color:var(--accent);text-decoration:none;"
-					>Import C2C CSV</a
+				No entries yet. <a
+					href={resolve('/ledger/import')}
+					style="color:var(--accent);text-decoration:none;">Import C2C CSV</a
 				>
 				or
 				<button
@@ -280,7 +278,7 @@
 					<table class="table">
 						<thead>
 							<tr class="thead-row">
-								{#each ['Date', 'LKR Sent', 'Total LKR', 'USD Received', 'Rate', 'Lock', 'Released', 'Remaining', 'Status', ''] as col}
+								{#each ['Date', 'LKR Sent', 'Total LKR', 'USD Received', 'Rate', 'Lock', 'Released', 'Remaining', 'Status', ''] as col (col)}
 									<th
 										class="td"
 										style="text-align:left;font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;white-space:nowrap;"
@@ -290,7 +288,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each activeTab === 'all' ? pagedDeposits : visibleEntries.slice((depPage - 1) * pageSize, depPage * pageSize) as e}
+							{#each activeTab === 'all' ? pagedDeposits : visibleEntries.slice((depPage - 1) * pageSize, depPage * pageSize) as e (e.id)}
 								{@const tr = e.tracking}
 								<tr class="row-divider">
 									<td class="td-mono" style="color:var(--text-muted);white-space:nowrap;"
@@ -389,7 +387,7 @@
 							{/each}
 						</tbody>
 					</table>
-					{#if pageButtons(deposits.length, depPage).length > 0}
+					{#if pageButtons(deposits.length).length > 0}
 						<div
 							style="display:flex;align-items:center;gap:0.375rem;justify-content:space-between;padding:0.625rem 0.75rem;border-top:1px solid var(--border);flex-wrap:wrap;"
 						>
@@ -398,7 +396,7 @@
 								<button onclick={() => jumpDep(depPage - 1)} disabled={depPage <= 1} class="btn-sm"
 									>←</button
 								>
-								{#each pageButtons(deposits.length, depPage) as p}
+								{#each pageButtons(deposits.length) as p, i (i)}
 									<button
 										onclick={() => jumpDep(p)}
 										class="btn-sm"
@@ -425,7 +423,7 @@
 					<table class="table">
 						<thead>
 							<tr class="thead-row">
-								{#each ['Date', 'USD Qty', 'Rate', 'LKR Received', 'Source', 'Balance', ''] as col}
+								{#each ['Date', 'USD Qty', 'Rate', 'LKR Received', 'Source', 'Balance', ''] as col (col)}
 									<th
 										class="td"
 										style="text-align:left;font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;white-space:nowrap;"
@@ -435,7 +433,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each activeTab === 'all' ? pagedWithdrawals : visibleEntries.slice((wdPage - 1) * pageSize, wdPage * pageSize) as e}
+							{#each activeTab === 'all' ? pagedWithdrawals : visibleEntries.slice((wdPage - 1) * pageSize, wdPage * pageSize) as e (e.id)}
 								{@const tr = e.tracking}
 								<tr class="row-divider">
 									<td class="td-mono" style="color:var(--text-muted);white-space:nowrap;"
@@ -490,7 +488,7 @@
 												method="POST"
 												action="?/allocate"
 												use:enhance={() =>
-													async ({ update }: any) => {
+													async ({ update }) => {
 														await update();
 														await invalidateAll();
 														releaseOpen = null;
@@ -499,7 +497,7 @@
 												<input type="hidden" name="withdrawalId" value={e.id} />
 												<div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;">
 													<span class="muted-sm" style="font-weight:600;">Release into:</span>
-													{#each deposits.filter((d) => d.tracking?.remainingUsd != null && d.tracking.remainingUsd > 0) as d}
+													{#each deposits.filter((d) => d.tracking?.remainingUsd != null && d.tracking.remainingUsd > 0) as d (d.id)}
 														<label
 															style="display:flex;align-items:center;gap:0.375rem;font-size:0.8rem;color:var(--text-primary);"
 														>
@@ -548,7 +546,7 @@
 							{/each}
 						</tbody>
 					</table>
-					{#if pageButtons(withdrawals.length, wdPage).length > 0}
+					{#if pageButtons(withdrawals.length).length > 0}
 						<div
 							style="display:flex;align-items:center;gap:0.375rem;justify-content:space-between;padding:0.625rem 0.75rem;border-top:1px solid var(--border);flex-wrap:wrap;"
 						>
@@ -557,7 +555,7 @@
 								<button onclick={() => jumpWd(wdPage - 1)} disabled={wdPage <= 1} class="btn-sm"
 									>←</button
 								>
-								{#each pageButtons(withdrawals.length, wdPage) as p}
+								{#each pageButtons(withdrawals.length) as p, i (i)}
 									<button
 										onclick={() => jumpWd(p)}
 										class="btn-sm"
@@ -868,7 +866,7 @@
 					method="POST"
 					action="?/reset"
 					use:enhance={() =>
-						async ({ update }: any) => {
+						async ({ update }) => {
 							await update();
 							await invalidateAll();
 							resetOpen = false;

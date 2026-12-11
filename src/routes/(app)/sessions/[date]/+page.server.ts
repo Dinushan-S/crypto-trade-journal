@@ -5,19 +5,19 @@ import { api } from '../../../../../convex/_generated/api';
 export const load: PageServerLoad = async ({ params, locals: { convex } }) => {
 	const { date } = params;
 
-	const sessions: any[] = await convex.query(api.sessions.getSessions, {}).catch(() => []);
-	const dateSessions = sessions.filter((s: any) => s.date === date);
+	const sessions = await convex.query(api.sessions.getSessions, {}).catch(() => []);
+	const dateSessions = sessions.filter((s) => s.date === date);
 
-	const byType: Record<string, any> = {};
-	for (const s of dateSessions) {
-		byType[s.session_type] = { ...s, id: s._id };
-	}
+	const byType = (type: string) => {
+		const s = dateSessions.find((x) => x.session_type === type);
+		return s ? { ...s, id: s._id } : null;
+	};
 
 	return {
 		date,
-		pre: byType['pre'] ?? null,
-		tcl: byType['tcl'] ?? null,
-		post: byType['post'] ?? null
+		pre: byType('pre'),
+		tcl: byType('tcl'),
+		post: byType('post')
 	};
 };
 
@@ -27,7 +27,7 @@ export const actions: Actions = {
 		const date = params.date;
 		const session_type = form.get('session_type') as string;
 
-		const fields: Record<string, any> = { date, session_type };
+		const fields: Record<string, unknown> = { date, session_type };
 
 		if (session_type === 'pre') {
 			fields.market_bias = (form.get('market_bias') as string) || undefined;
@@ -47,8 +47,8 @@ export const actions: Actions = {
 				...fields
 			});
 			return { success: true };
-		} catch (err: any) {
-			return fail(500, { error: err.message });
+		} catch (err) {
+			return fail(500, { error: err instanceof Error ? err.message : String(err) });
 		}
 	}
 };

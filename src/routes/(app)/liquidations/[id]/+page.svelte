@@ -127,7 +127,7 @@
 	<!-- Header -->
 	<div class="page-header">
 		<div style="display:flex;align-items:center;gap:1rem;">
-			<a href="/liquidations" class="link-muted">← Liquidations</a>
+			<a href={resolve('/liquidations')} class="link-muted">← Liquidations</a>
 			<h1 class="page-title">Liquidation Details</h1>
 		</div>
 		<div style="display:flex;gap:0.5rem;">
@@ -529,7 +529,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each pagedTrades as trade}
+							{#each pagedTrades as trade (trade._id)}
 								<tr
 									style="border-bottom:1px solid var(--border);background:{alreadyLinkedIds.has(
 										trade._id

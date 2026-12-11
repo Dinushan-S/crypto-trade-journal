@@ -6,16 +6,16 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 	const calendarTz = (cookies.get('calendarTz') ?? 'local') as 'local' | 'utc';
 	let mySession: { start: string; end: string; tz: string } | null = null;
 	try {
-		const s: any = await locals.convex
-			.query(api.userSettings.getUserSettings, {} as any)
-			.catch(() => null);
+		const s = await locals.convex.query(api.userSettings.getUserSettings, {}).catch(() => null);
 		if (s)
 			mySession = {
 				start: s.my_session_start ?? '04:30',
 				end: s.my_session_end ?? '12:30',
 				tz: s.view_tz ?? 'utc'
 			};
-	} catch {}
+	} catch {
+		/* ignore: fall back to defaults */
+	}
 	const binance = await locals.convex.query(api.binanceState.status, {}).catch(() => null);
 	const binanceP2p = await locals.convex.query(api.binanceP2pState.status, {}).catch(() => null);
 	return { user: locals.user, calendarTz, mySession, binance, binanceP2p };

@@ -109,7 +109,7 @@
 
 <div class="page">
 	<div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.5rem;">
-		<a href="/trades" class="link-muted">← Trades</a>
+		<a href={resolve('/trades')} class="link-muted">← Trades</a>
 		<h1 class="page-title">Import Binance CSV</h1>
 	</div>
 
@@ -239,7 +239,7 @@
 						></thead
 					>
 					<tbody
-						>{#each transactions as row}<tr
+						>{#each transactions as row, i (i)}<tr
 								><td>{row.time}</td><td>{row.type}</td><td>{row.symbol}</td><td>{row.amount}</td><td
 									>{row.asset}</td
 								></tr
@@ -396,7 +396,7 @@
 			{/if}
 			<div style="display:flex;gap:0.75rem;justify-content:center;margin-top:1.5rem;">
 				<a
-					href="/trades"
+					href={resolve('/trades')}
 					style="padding:0.625rem 1.5rem;background:var(--accent);color:var(--on-accent);border-radius:0.5rem;text-decoration:none;font-size:0.875rem;font-weight:500;"
 					>View Trades</a
 				>

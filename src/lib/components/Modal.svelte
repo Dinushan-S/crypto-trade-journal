@@ -30,8 +30,13 @@
 			const f = focusables();
 			if (!f.length) return;
 			const [first, last] = [f[0], f[f.length - 1]];
-			if (e.shiftKey && document.activeElement === first) (e.preventDefault(), last.focus());
-			else if (!e.shiftKey && document.activeElement === last) (e.preventDefault(), first.focus());
+			if (e.shiftKey && document.activeElement === first) {
+				e.preventDefault();
+				last.focus();
+			} else if (!e.shiftKey && document.activeElement === last) {
+				e.preventDefault();
+				first.focus();
+			}
 		};
 		window.addEventListener('keydown', onkey);
 		return { destroy: () => (window.removeEventListener('keydown', onkey), opener?.focus()) };

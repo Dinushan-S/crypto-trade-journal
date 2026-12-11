@@ -15,7 +15,7 @@ async function loadTrades(trades: Record<string, unknown>[], query = '') {
 			}
 		},
 		url: new URL(`http://localhost/trades${query}`)
-	} as any)) as any;
+	} as unknown as Parameters<typeof load>[0])) as Exclude<Awaited<ReturnType<typeof load>>, void>;
 }
 
 describe('trade summary cards', () => {
@@ -37,7 +37,10 @@ describe('trade summary cards', () => {
 			.mockResolvedValueOnce({ ...batch, revision: 1, isDone: false, continueCursor: 'next' })
 			.mockResolvedValueOnce({ ...batch, revision: 2, isDone: true, continueCursor: '' });
 		await expect(
-			load({ locals: { convex: { query } }, url: new URL('http://localhost/trades') } as any)
+			load({
+				locals: { convex: { query } },
+				url: new URL('http://localhost/trades')
+			} as unknown as Parameters<typeof load>[0])
 		).rejects.toThrow('Transactions changed');
 	});
 	it('summarizes every filtered trade before pagination', async () => {

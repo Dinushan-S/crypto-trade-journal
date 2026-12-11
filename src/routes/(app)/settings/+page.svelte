@@ -220,7 +220,7 @@
 					id="my_start"
 					name="my_start"
 					class="input time"
-					value={(data as any).mySession?.start ?? '04:30'}
+					value={data.mySession?.start ?? '04:30'}
 					pattern="\d{2}:\d{2}"
 					placeholder="04:30"
 				/>
@@ -231,7 +231,7 @@
 					id="my_end"
 					name="my_end"
 					class="input time"
-					value={(data as any).mySession?.end ?? '12:30'}
+					value={data.mySession?.end ?? '12:30'}
 					pattern="\d{2}:\d{2}"
 					placeholder="12:30"
 				/>
@@ -239,8 +239,8 @@
 			<div>
 				<label for="view_tz" class="form-label">Show times in</label>
 				<select id="view_tz" name="view_tz" class="input">
-					<option value="utc" selected={(data as any).mySession?.tz === 'utc'}>UTC</option>
-					<option value="colombo" selected={(data as any).mySession?.tz === 'colombo'}
+					<option value="utc" selected={data.mySession?.tz === 'utc'}>UTC</option>
+					<option value="colombo" selected={data.mySession?.tz === 'colombo'}
 						>Colombo (+05:30)</option
 					>
 				</select>
@@ -249,7 +249,7 @@
 				>{saving ? 'Saving…' : 'Save session'}</button
 			>
 		</form>
-		{#if (form as any)?.mySessionSaved}<p class="form-ok" role="status">Session saved.</p>{/if}
+		{#if form && 'mySessionSaved' in form}<p class="form-ok" role="status">Session saved.</p>{/if}
 	</section>
 
 	<section class="card section">
@@ -261,13 +261,13 @@
 			{#each [['local', 'Local (UTC+5:30)'], ['utc', 'UTC, matches Binance']] as [tz, label] (tz)}
 				<form method="POST" action="?/setTimezone">
 					<input type="hidden" name="tz" value={tz} />
-					<button type="submit" class="seg-btn" aria-pressed={(data as any).calendarTz === tz}
+					<button type="submit" class="seg-btn" aria-pressed={data.calendarTz === tz}
 						>{label}</button
 					>
 				</form>
 			{/each}
 		</div>
-		{#if (form as any)?.tzUpdated}<p class="form-ok" role="status">Timezone updated.</p>{/if}
+		{#if form && 'tzUpdated' in form}<p class="form-ok" role="status">Timezone updated.</p>{/if}
 	</section>
 
 	<p class="muted-xs about">

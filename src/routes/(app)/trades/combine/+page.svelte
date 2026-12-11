@@ -55,7 +55,7 @@
 
 	<div class="page-header">
 		<h1 class="page-title">Review &amp; Combine Trades</h1>
-		<a href="/trades" class="btn-ghost">Back to Trades</a>
+		<a href={resolve('/trades')} class="btn-ghost">Back to Trades</a>
 	</div>
 	<p class="muted-sm" style="margin-bottom:1rem;">
 		Confirm these closes belong to the same position. Original records, notes and liquidation links

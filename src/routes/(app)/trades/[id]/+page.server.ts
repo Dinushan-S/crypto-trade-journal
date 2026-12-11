@@ -26,7 +26,7 @@ export const actions: Actions = {
 	},
 	update: async ({ locals: { convex }, params, request }) => {
 		const form = await request.formData();
-		const updates: Record<string, any> = {};
+		const updates: Record<string, unknown> = {};
 		if (form.has('original_quantity'))
 			updates.original_quantity = Number(form.get('original_quantity'));
 
@@ -95,8 +95,15 @@ export const actions: Actions = {
 		try {
 			await convex.mutation(api.trades.updateTrade, { id: params.id as Id<'trades'>, ...updates });
 			return { success: true };
-		} catch (err: any) {
-			return fail(400, { error: err.message || 'Failed to update trade.' });
+		} catch (err) {
+			return fail(400, {
+				error:
+					err instanceof Error
+						? err instanceof Error
+							? err.message
+							: String(err)
+						: 'Failed to update trade.'
+			});
 		}
 	},
 
@@ -104,8 +111,8 @@ export const actions: Actions = {
 		try {
 			await convex.mutation(api.trades.deleteTrade, { id: params.id as Id<'trades'> });
 			return { deleted: true };
-		} catch (err: any) {
-			return { deleted: false, error: err.message };
+		} catch (err) {
+			return { deleted: false, error: err instanceof Error ? err.message : String(err) };
 		}
 	}
 };

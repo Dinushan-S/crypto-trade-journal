@@ -14,7 +14,7 @@
 			<p class="subtitle">{data.total} total</p>
 		</div>
 		<a
-			href="/liquidations/new"
+			href={resolve('/liquidations/new')}
 			style="padding:0.5rem 0.875rem;background:var(--loss);border:none;border-radius:0.5rem;color:var(--on-status);text-decoration:none;font-size:0.875rem;font-weight:500;"
 		>
 			+ Add Liquidation

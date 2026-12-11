@@ -80,7 +80,7 @@
 			<p class="subtitle">Market sessions · trades by session · daily journal</p>
 		</div>
 		<a
-			href="/sessions/{today}"
+			href={resolve('/(app)/sessions/[date]', { date: today })}
 			style="padding:0.5rem 0.875rem;background:var(--accent);border-radius:0.5rem;color:var(--on-accent);text-decoration:none;font-size:0.875rem;font-weight:500;"
 		>
 			+ Today's Session
@@ -349,7 +349,7 @@
 				No sessions logged yet.
 			</p>
 			<a
-				href="/sessions/{today}"
+				href={resolve('/(app)/sessions/[date]', { date: today })}
 				style="padding:0.625rem 1.25rem;background:var(--accent);color:var(--on-accent);border-radius:0.5rem;text-decoration:none;font-size:0.875rem;font-weight:500;"
 				>Start Today's Session</a
 			>
@@ -377,7 +377,7 @@
 						{/if}
 					</div>
 					<div style="display:flex;gap:1rem;align-items:center;">
-						{#each [['pre', 'Pre'], ['tcl', 'TCL'], ['post', 'Post']] as [type, label]}
+						{#each [['pre', 'Pre'], ['tcl', 'TCL'], ['post', 'Post']] as [type, label] (type)}
 							<div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;">
 								<div
 									style="width:10px;height:10px;border-radius:50%;background:{dotColor(

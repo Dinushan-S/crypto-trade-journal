@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { enhance } from '$app/forms';
 
 	let { data, form } = $props();
@@ -22,7 +23,7 @@
 		});
 	}
 
-	function hasData(session: any) {
+	function hasData(session: unknown) {
 		return session != null;
 	}
 
@@ -43,7 +44,7 @@
 	<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem;">
 		<div>
 			<a
-				href="/sessions"
+				href={resolve('/sessions')}
 				class="muted-xs"
 				style="text-decoration:none;display:flex;align-items:center;gap:0.25rem;margin-bottom:0.375rem;"
 			>
@@ -80,7 +81,7 @@
 	<div
 		style="display:flex;gap:0.375rem;margin-bottom:1.25rem;background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:0.375rem;"
 	>
-		{#each tabs as tab}
+		{#each tabs as tab (tab.key)}
 			{@const done = hasData(data[tab.key])}
 			<button
 				onclick={() => (activeTab = tab.key)}
@@ -122,7 +123,7 @@
 				<div class="card">
 					<label class="section-label"> Market Bias </label>
 					<div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
-						{#each ['Bullish', 'Bearish', 'Neutral', 'Ranging'] as bias}
+						{#each ['Bullish', 'Bearish', 'Neutral', 'Ranging'] as bias (bias)}
 							{@const checked = data.pre?.market_bias === bias}
 							<label
 								style="display:flex;align-items:center;gap:0.375rem;padding:0.375rem 0.75rem;border-radius:0.5rem;border:1px solid {checked
@@ -320,7 +321,7 @@
 				<div class="card">
 					<label class="section-label"> Emotional Control Rating </label>
 					<div style="display:flex;gap:0.5rem;">
-						{#each [1, 2, 3, 4, 5] as rating}
+						{#each [1, 2, 3, 4, 5] as rating (rating)}
 							{@const checked = data.post?.emotion_rating === rating}
 							{@const labels = ['', 'Poor', 'Below Avg', 'Average', 'Good', 'Excellent']}
 							<label

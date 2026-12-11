@@ -80,7 +80,7 @@
 
 <div class="page">
 	<div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.5rem;">
-		<a href="/ledger" class="link-muted">← Ledger</a>
+		<a href={resolve('/ledger')} class="link-muted">← Ledger</a>
 		<h1 class="page-title">Import C2C Orders</h1>
 	</div>
 
@@ -249,7 +249,7 @@
 			</p>
 			<div style="display:flex;gap:0.75rem;justify-content:center;margin-top:1.5rem;">
 				<a
-					href="/ledger"
+					href={resolve('/ledger')}
 					style="padding:0.625rem 1.5rem;background:var(--accent);color:var(--on-accent);border-radius:0.5rem;text-decoration:none;font-size:0.875rem;font-weight:500;"
 					>View Ledger</a
 				>

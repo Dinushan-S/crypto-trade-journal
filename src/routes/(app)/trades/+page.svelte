@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import type { SubmitFunction } from '@sveltejs/kit';
+	import { SvelteSet } from 'svelte/reactivity';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import { goto } from '$app/navigation';
@@ -23,14 +26,18 @@
 	$effect(() => {
 		try {
 			showLkr = localStorage.getItem('trades.showLkr') !== '0';
-		} catch {}
+		} catch {
+			/* ignore: fall back to defaults */
+		}
 	});
 	const tableLkr = $derived(showLkr ? data.lkr?.rate : undefined);
 	function toggleLkr() {
 		showLkr = !showLkr;
 		try {
 			localStorage.setItem('trades.showLkr', showLkr ? '1' : '0');
-		} catch {}
+		} catch {
+			/* ignore: fall back to defaults */
+		}
 	}
 
 	// Sort state (client-side)
@@ -70,7 +77,7 @@
 	}
 
 	function toggleTradeSelect(tradeId: string, checked: boolean) {
-		const next = new Set(selectedSet);
+		const next = new SvelteSet(selectedSet);
 		if (checked) next.add(tradeId);
 		else next.delete(tradeId);
 		selectedSet = next;
@@ -78,39 +85,28 @@
 
 	const selectedCount = $derived(selectedSet.size);
 
-	const selectedTrades = $derived(data.trades.filter((t: any) => selectedSet.has(t.id)));
+	const selectedTrades = $derived(data.trades.filter((t) => selectedSet.has(t.id)));
 
-	const selectedNetPnl = $derived(
-		selectedTrades.reduce((s: number, t: any) => s + (t.pnl ?? 0), 0)
-	);
-
-	const selectedFees = $derived(selectedTrades.reduce((s: number, t: any) => s + (t.fee ?? 0), 0));
+	const selectedNetPnl = $derived(selectedTrades.reduce((s: number, t) => s + (t.pnl ?? 0), 0));
 
 	const allSelected = $derived(
 		selectedTrades.length > 0 && selectedSet.size === sortedTrades.length
 	);
 
-	const selectedAmountLost = $derived(Math.max(0, -selectedNetPnl));
-
 	const mixedFields = $derived({
-		coins: new Set(selectedTrades.map((t: any) => t.coin)).size > 1 ? true : false,
-		positions: new Set(selectedTrades.map((t: any) => t.position)).size > 1 ? true : false,
-		strategies: selectedTrades.every((t: any) => t.strategy)
-			? new Set(selectedTrades.map((t: any) => t.strategy)).size > 1
+		coins: new Set(selectedTrades.map((t) => t.coin)).size > 1 ? true : false,
+		positions: new Set(selectedTrades.map((t) => t.position)).size > 1 ? true : false,
+		strategies: selectedTrades.every((t) => t.strategy)
+			? new Set(selectedTrades.map((t) => t.strategy)).size > 1
 				? true
 				: false
 			: false
 	});
 
-	function createLiquidation() {
-		if (selectedSet.size === 0) return;
-		const tradeIds = Array.from(selectedSet).join(',');
-		goto(`/liquidations/new?tradeIds=${encodeURIComponent(tradeIds)}`);
-	}
-
 	// Quick add / quick edit modal
 	let addOpen = $state(false);
-	let editTrade = $state<any | null>(null);
+	type Trade = (typeof data.trades)[number];
+	let editTrade = $state<Trade | null>(null);
 	let modalMode = $state<'quick' | 'full'>('quick');
 
 	const tfOptions = ['1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W'];
@@ -122,16 +118,16 @@
 	};
 
 	let saving = $state(false);
-	const submitEnhance = () => {
+	const submitEnhance: SubmitFunction = () => {
 		saving = true;
-		return async ({ result, update }: any) => {
+		return async ({ result, update }) => {
 			saving = false;
 			await update({ reset: false });
 			if (result.type === 'success') closeModal();
 		};
 	};
 
-	let deleteTarget = $state<any | null>(null);
+	let deleteTarget = $state<Trade | null>(null);
 
 	function openAdd() {
 		addOpen = true;
@@ -144,12 +140,12 @@
 	$effect(() => {
 		if (page.url.searchParams.has('add')) {
 			openAdd();
-			goto('/trades', { replaceState: true, noScroll: true, keepFocus: true });
+			goto(resolve('/trades'), { replaceState: true, noScroll: true, keepFocus: true });
 		}
 	});
-	function openEdit(t: any) {
+	function openEdit(t: Trade) {
 		if (t.is_group) {
-			goto(`/trades/${t.id}?edit`);
+			goto(resolve(`/trades/${t.id}?edit`));
 			return;
 		}
 		editTrade = t;
@@ -164,24 +160,26 @@
 	}
 
 	// Summary stats for visible trades
-	let totalPnl = $derived(data.trades.reduce((s: number, t: any) => s + (t.pnl ?? 0), 0));
-	let wins = $derived(data.trades.filter((t: any) => t.win).length);
+	let totalPnl = $derived(data.trades.reduce((s: number, t) => s + (t.pnl ?? 0), 0));
+	let wins = $derived(data.trades.filter((t) => t.win).length);
 	let completedCount = $derived(
-		data.trades.filter((t: any) => !t.is_group || t.status === 'Closed').length
+		data.trades.filter((t) => !t.is_group || t.status === 'Closed').length
 	);
 	let winRate = $derived(completedCount > 0 ? ((wins / completedCount) * 100).toFixed(1) : '0.0');
 
 	function applyFilters() {
 		selectedSet = new Set();
-		const params = new URLSearchParams();
-		if (coin) params.set('coin', coin);
-		if (position !== 'all') params.set('position', position);
-		if (result !== 'all') params.set('result', result);
-		if (strategy) params.set('strategy', strategy);
-		if (source !== 'all') params.set('source', source);
-		if (dateFrom) params.set('dateFrom', dateFrom);
-		if (dateTo) params.set('dateTo', dateTo);
-		goto(`/trades?${params.toString()}`);
+		const filters: Record<string, string> = {
+			coin,
+			position: position === 'all' ? '' : position,
+			result: result === 'all' ? '' : result,
+			strategy,
+			source: source === 'all' ? '' : source,
+			dateFrom,
+			dateTo
+		};
+		const params = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
+		goto(resolve(`/trades?${params}`));
 	}
 
 	// Quick date period presets — 'custom' just leaves the From/To inputs alone
@@ -203,7 +201,7 @@
 		dateFrom = '';
 		dateTo = '';
 		period = 'custom';
-		goto('/trades');
+		goto(resolve('/trades'));
 	}
 
 	function toggleSort(col: string) {
@@ -219,12 +217,13 @@
 		return sortAsc ? '↑' : '↓';
 	}
 
-	function isIncomplete(trade: any) {
+	function isIncomplete(trade: Trade) {
 		return trade.source === 'futures_import' && (!trade.strategy || !trade.reason);
 	}
 
-	const resultLabel = (t: any) => (t.win ? 'Win' : t.loss ? 'Loss' : t.be ? 'BE' : '—');
-	const resultColor = (t: any) =>
+	type ResultFlags = { win?: boolean | null; loss?: boolean | null; be?: boolean | null };
+	const resultLabel = (t: ResultFlags) => (t.win ? 'Win' : t.loss ? 'Loss' : t.be ? 'BE' : '—');
+	const resultColor = (t: ResultFlags) =>
 		t.win ? 'var(--win)' : t.loss ? 'var(--loss)' : 'var(--text-muted)';
 
 	function pnlColor(pnl: number | null | undefined): string {
@@ -246,7 +245,7 @@
 	];
 	const colCount = $derived(columns.length + 1 + (selectionMode ? 1 : 0));
 
-	const details = (t: any): Array<[string, string]> => [
+	const details = (t: Trade): Array<[string, string]> => [
 		['Stop loss', t.stop_loss ?? '—'],
 		['Strategy', t.strategy ?? '—'],
 		['Timeframes', t.timeframes?.join(', ') || '—'],
@@ -264,7 +263,8 @@
 <div style="padding:1.5rem;max-width:100%;">
 	{#if form?.error && !addOpen}<p class="form-error" role="alert">{form.error}</p>{/if}
 	{#if page.url.searchParams.has('notes')}<p style="margin-bottom:1rem;">
-			Combination undone. <a href="/trades/{page.url.searchParams.get('notes')}"
+			Combination undone. <a
+				href={resolve('/(app)/trades/[id]', { id: page.url.searchParams.get('notes') ?? '' })}
 				>View retained shared journal notes</a
 			>.
 		</p>{/if}
@@ -283,7 +283,7 @@
 			>
 				{selectionMode ? 'Cancel selection' : 'Select'}
 			</button>
-			<a href="/trades/import" class="btn-ghost">
+			<a href={resolve('/trades/import')} class="btn-ghost">
 				<svg
 					width="14"
 					height="14"
@@ -333,8 +333,11 @@
 					disabled={selectedCount < 2 || mixedFields.coins || mixedFields.positions}
 					title={selectedCount < 2 ? 'Pick at least 2 trades of the same coin and side' : undefined}
 					onclick={() =>
-						goto(`/trades/combine?ids=${encodeURIComponent(Array.from(selectedSet).join(','))}`)}
-					>Combine{selectedCount >= 2 ? ` ${selectedCount}` : ''}</button
+						goto(
+							resolve(
+								`/trades/combine?ids=${encodeURIComponent(Array.from(selectedSet).join(','))}`
+							)
+						)}>Combine{selectedCount >= 2 ? ` ${selectedCount}` : ''}</button
 				>
 				<button
 					type="button"
@@ -342,7 +345,9 @@
 					disabled={selectedCount === 0}
 					onclick={() =>
 						goto(
-							`/liquidations/new?tradeIds=${encodeURIComponent(Array.from(selectedSet).join(','))}`
+							resolve(
+								`/liquidations/new?tradeIds=${encodeURIComponent(Array.from(selectedSet).join(','))}`
+							)
 						)}>Log liquidation</button
 				>
 			</div>
@@ -355,7 +360,7 @@
 		style="margin-bottom:1rem;display:flex;flex-wrap:wrap;gap:0.75rem;align-items:flex-end;"
 	>
 		<div style="display:flex;gap:0.25rem;align-self:flex-end;">
-			{#each [['day', 'Today'], ['week', 'This Week'], ['month', 'This Month'], ['custom', 'Custom']] as [p, label]}
+			{#each [['day', 'Today'], ['week', 'This Week'], ['month', 'This Month'], ['custom', 'Custom']] as [p, label] (p)}
 				<button onclick={() => setPeriod(p as Period)} class="btn-sm" aria-pressed={period === p}
 					>{label}</button
 				>
@@ -470,7 +475,7 @@
 				</p>
 			{/if}
 			<div style="display:flex;gap:1.5rem;flex-wrap:wrap;margin-top:0.75rem;">
-				{#each [['Trade PnL', data.transactionSummary.realized], ['Trading fees', data.transactionSummary.commission], ['Funding', data.transactionSummary.funding], ['Liquidation charges', data.transactionSummary.clearance], ['Net PnL', data.transactionSummary.net]] as [label, value]}
+				{#each [['Trade PnL', data.transactionSummary.realized], ['Trading fees', data.transactionSummary.commission], ['Funding', data.transactionSummary.funding], ['Liquidation charges', data.transactionSummary.clearance], ['Net PnL', data.transactionSummary.net]] as [label, value] (label)}
 					<div>
 						<div class="field-label-tight">{label}</div>
 						<strong style="color:{pnlColor(Number(value))}"
@@ -485,7 +490,7 @@
 	<div
 		style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:0.75rem;margin-bottom:1.5rem;"
 	>
-		{#each [['Total Trades', data.total.toLocaleString('en-US'), 'var(--text-primary)'], ['Trade PnL', formatPnl(data.summary.totalPnl, data.lkr?.rate), pnlColor(data.summary.totalPnl)], ['Win Rate', `${data.summary.winRate.toFixed(1)}%`, 'var(--accent)'], ['Winning Trades', data.summary.wins.toLocaleString('en-US'), 'var(--win)'], ['Losing Trades', data.summary.losses.toLocaleString('en-US'), 'var(--loss)'], ['Break-even Trades', data.summary.breakEven.toLocaleString('en-US'), 'var(--text-muted)']] satisfies [string, string, string][] as item}
+		{#each [['Total Trades', data.total.toLocaleString('en-US'), 'var(--text-primary)'], ['Trade PnL', formatPnl(data.summary.totalPnl, data.lkr?.rate), pnlColor(data.summary.totalPnl)], ['Win Rate', `${data.summary.winRate.toFixed(1)}%`, 'var(--accent)'], ['Winning Trades', data.summary.wins.toLocaleString('en-US'), 'var(--win)'], ['Losing Trades', data.summary.losses.toLocaleString('en-US'), 'var(--loss)'], ['Break-even Trades', data.summary.breakEven.toLocaleString('en-US'), 'var(--text-muted)']] satisfies [string, string, string][] as item (item[0])}
 			<div class="card-sm">
 				<div
 					style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.5rem;"
@@ -548,7 +553,7 @@
 								<button type="button" class="link-btn" onclick={openAdd}
 									>Add your first trade</button
 								>
-								or <a href="/trades/import">import a CSV</a>.
+								or <a href={resolve('/trades/import')}>import a CSV</a>.
 							</td>
 						</tr>
 					{:else}
@@ -562,7 +567,7 @@
 								onclick={() =>
 									selectionMode
 										? toggleTradeSelect(trade.id, !selected)
-										: goto(`/trades/${trade.id}`)}
+										: goto(resolve('/(app)/trades/[id]', { id: trade.id }))}
 							>
 								{#if selectionMode}
 									<td class="td" style="text-align:center;">
@@ -646,7 +651,9 @@
 											{/each}
 										</dl>
 										<div class="toolbar">
-											<a class="btn-ghost" href={`/trades/${trade.id}`}>Open trade</a>
+											<a class="btn-ghost" href={resolve('/(app)/trades/[id]', { id: trade.id })}
+												>Open trade</a
+											>
 											<button type="button" class="btn-ghost" onclick={() => openEdit(trade)}
 												>Edit</button
 											>
@@ -692,14 +699,20 @@
 				<div style="display:flex;gap:0.5rem;">
 					{#if data.page > 1}
 						<a
-							href="/trades?{new URLSearchParams({ ...data.filters, page: String(data.page - 1) })}"
+							href="{resolve('/trades')}?{new URLSearchParams({
+								...data.filters,
+								page: String(data.page - 1)
+							})}"
 							style="padding:0.375rem 0.75rem;border:1px solid var(--border);border-radius:0.375rem;color:var(--text-muted);text-decoration:none;font-size:0.8rem;"
 							>← Prev</a
 						>
 					{/if}
 					{#if data.page * 50 < data.total}
 						<a
-							href="/trades?{new URLSearchParams({ ...data.filters, page: String(data.page + 1) })}"
+							href="{resolve('/trades')}?{new URLSearchParams({
+								...data.filters,
+								page: String(data.page + 1)
+							})}"
 							style="padding:0.375rem 0.75rem;border:1px solid var(--border);border-radius:0.375rem;color:var(--text-muted);text-decoration:none;font-size:0.8rem;"
 							>Next →</a
 						>
@@ -781,7 +794,7 @@
 						<div>
 							<label class="form-label">Position</label>
 							<select name="position" class="input">
-								{#each ['Long', 'Short'] as const as p}
+								{#each ['Long', 'Short'] as const as p (p)}
 									<option value={p} selected={editTrade?.position === p}>{p}</option>
 								{/each}
 							</select>
@@ -862,7 +875,7 @@
 						<div>
 							<label class="form-label">Position</label>
 							<select name="position" class="input">
-								{#each ['Long', 'Short'] as const as p}
+								{#each ['Long', 'Short'] as const as p (p)}
 									<option value={p} selected={editTrade?.position === p}>{p}</option>
 								{/each}
 							</select>
@@ -1041,7 +1054,7 @@
 						<div class="span-full">
 							<label class="form-label">Timeframes</label>
 							<div style="display:flex;flex-wrap:wrap;gap:0.375rem;margin-top:0.25rem;">
-								{#each tfOptions as tf}
+								{#each tfOptions as tf (tf)}
 									{@const active = tfSel.includes(tf)}
 									<label
 										style="padding:0.25rem 0.625rem;border-radius:0.375rem;border:1px solid {active
