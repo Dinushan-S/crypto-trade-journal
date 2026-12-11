@@ -1,4 +1,4 @@
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 import { mutation, query, type MutationCtx } from './_generated/server';
 import { getAuthUserId } from '@convex-dev/auth/server';
 import type { Id } from './_generated/dataModel';
@@ -450,52 +450,73 @@ export const deleteLedgerEntry = mutation({
 	}
 });
 
+export const ledgerImportEntry = v.object({
+	type: v.string(),
+	date: v.string(),
+	time: v.optional(v.string()),
+	my_bank: v.optional(v.string()),
+	recipient_bank: v.optional(v.string()),
+	sender_bank: v.optional(v.string()),
+	receiver_bank: v.optional(v.string()),
+	fiat_sent: v.optional(v.number()),
+	usd_fee: v.optional(v.number()),
+	usd_rate: v.optional(v.number()),
+	usd_received: v.optional(v.number()),
+	usd_quantity: v.optional(v.number()),
+	fee: v.optional(v.number()),
+	fiat_amount: v.optional(v.number()),
+	notes: v.optional(v.string()),
+	order_number: v.optional(v.string()),
+	counterparty: v.optional(v.string()),
+	source: v.optional(v.string())
+});
+
+export async function saveLedgerEntries(
+	ctx: MutationCtx,
+	userId: string,
+	entries: Infer<typeof ledgerImportEntry>[]
+) {
+	let inserted = 0;
+	for (const entry of entries) {
+		if (entry.order_number) {
+			const existing = await ctx.db
+				.query('ledger')
+				.withIndex('by_userId_and_order_number', (q) =>
+					q.eq('userId', userId).eq('order_number', entry.order_number)
+				)
+				.first();
+			if (existing) continue;
+		}
+		await ctx.db.insert('ledger', {
+			...entry,
+			userId,
+			created_at: new Date().toISOString()
+		});
+		inserted++;
+	}
+	return inserted;
+}
+
 export const batchCreateLedger = mutation({
-	args: {
-		entries: v.array(
-			v.object({
-				type: v.string(),
-				date: v.string(),
-				time: v.optional(v.string()),
-				my_bank: v.optional(v.string()),
-				recipient_bank: v.optional(v.string()),
-				sender_bank: v.optional(v.string()),
-				receiver_bank: v.optional(v.string()),
-				fiat_sent: v.optional(v.number()),
-				usd_fee: v.optional(v.number()),
-				usd_rate: v.optional(v.number()),
-				usd_received: v.optional(v.number()),
-				usd_quantity: v.optional(v.number()),
-				fee: v.optional(v.number()),
-				fiat_amount: v.optional(v.number()),
-				notes: v.optional(v.string()),
-				order_number: v.optional(v.string()),
-				counterparty: v.optional(v.string()),
-				source: v.optional(v.string())
-			})
-		)
-	},
-	handler: async (ctx, args) => {
+	args: { entries: v.array(ledgerImportEntry) },
+	handler: async (ctx, { entries }) => {
 		const userId = await getAuthUserId(ctx);
 		if (!userId) throw new Error('Unauthenticated');
-		let inserted = 0;
-		for (const entry of args.entries) {
-			if (entry.order_number) {
-				const existing = await ctx.db
-					.query('ledger')
-					.withIndex('by_userId_and_order_number', (q) =>
-						q.eq('userId', userId).eq('order_number', entry.order_number)
-					)
-					.first();
-				if (existing) continue;
-			}
-			await ctx.db.insert('ledger', {
-				...entry,
-				userId,
-				created_at: new Date().toISOString()
-			});
-			inserted++;
-		}
-		return inserted;
+		return saveLedgerEntries(ctx, userId, entries);
+	}
+});
+
+export const getLkrRate = query({
+	args: {},
+	handler: async (ctx) => {
+		const userId = await getAuthUserId(ctx);
+		if (!userId) return null;
+		const entry = await ctx.db
+			.query('ledger')
+			.withIndex('by_userId_and_date', (q) => q.eq('userId', userId))
+			.order('desc')
+			.filter((q) => q.and(q.gt(q.field('usd_rate'), 0), q.lt(q.field('usd_rate'), Infinity)))
+			.first();
+		return entry?.usd_rate ? { rate: entry.usd_rate, date: entry.date } : null;
 	}
 });

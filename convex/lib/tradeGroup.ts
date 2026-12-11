@@ -71,7 +71,11 @@ export function summarizeGroup(trade: Doc<'trades'>, closes: Doc<'trades'>[]) {
 	const complete = remaining <= Math.max(1e-10, closedQuantity * 1e-9);
 	const pnl = closes.reduce((sum, c) => sum + (c.pnl ?? 0), 0);
 	const fee = closes.reduce((sum, c) => sum + (c.fee ?? 0), 0);
-	const net = pnl - fee;
+	const liquidation_fee = closes.reduce(
+		(sum, c) => sum + ((c as Doc<'trades'> & { liquidation_fee?: number }).liquidation_fee ?? 0),
+		0
+	);
+	const net = pnl - fee - liquidation_fee;
 	const last = closes.at(-1);
 	return {
 		...trade,
@@ -86,6 +90,7 @@ export function summarizeGroup(trade: Doc<'trades'>, closes: Doc<'trades'>[]) {
 		status: complete ? 'Closed' : 'Partially closed',
 		pnl,
 		fee,
+		liquidation_fee,
 		net_pnl: net,
 		exit_price:
 			closes.every((c) => c.exit_price != null) && closedQuantity > 0

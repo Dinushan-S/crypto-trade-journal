@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { resolve } from '$app/paths';
+	import { MISTAKE_CATEGORIES, SEVERITIES } from '$lib/mistakes';
 
 	let { data, form } = $props();
 
@@ -14,25 +14,9 @@
 	let category = $state('FOMO');
 	let severity = $state('medium');
 
-	const categories = [
-		'FOMO',
-		'Over-leveraging',
-		'Moved Stop Loss',
-		'Early Exit',
-		'Revenge Trade',
-		'Execution Error',
-		'No Plan',
-		'Chasing Price',
-		'Ignored Bias',
-		'Other'
-	];
+	const categories = MISTAKE_CATEGORIES;
 
-	const severities = [
-		{ value: 'low', label: 'Low', color: '#3b82f6' },
-		{ value: 'medium', label: 'Medium', color: '#f59e0b' },
-		{ value: 'high', label: 'High', color: '#f97316' },
-		{ value: 'critical', label: 'Critical', color: '#ef4444' }
-	];
+	const severities = SEVERITIES;
 
 	function handleTradeChange(e: Event) {
 		const target = e.target as HTMLSelectElement;
@@ -40,7 +24,7 @@
 		selectedTradeId = tId;
 
 		if (tId) {
-			const found = data.trades.find((t) => t.id === tId);
+			const found = data.trades.find((t: any) => t.id === tId);
 			if (found) {
 				tradeDate = found.date;
 				coin = found.coin || '';
@@ -60,14 +44,15 @@
 	<!-- Header -->
 	<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem;">
 		<div>
-			<h1 class="stat-value-lg">Log Trading Mistake</h1>
+			<h1 class="page-title">Log Trading Mistake</h1>
 			<p style="color:var(--text-muted);font-size:0.875rem;margin-top:0.25rem;">
 				Document what happened, analyze the root cause, and establish rules for next time.
 			</p>
 		</div>
 		<a
-			href={resolve('/mistakes')}
-			style="color:var(--text-muted);text-decoration:none;font-size:0.875rem;padding:0.5rem 0.875rem;border:1px solid var(--border);border-radius:0.5rem;"
+			href="/mistakes"
+			class="link-muted"
+			style="padding:0.5rem 0.875rem;border:1px solid var(--border);border-radius:0.5rem;"
 		>
 			Cancel
 		</a>
@@ -84,7 +69,8 @@
 	<form
 		method="POST"
 		use:enhance
-		style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1.5rem;display:flex;flex-direction:column;gap:1.25rem;"
+		class="card-lg"
+		style="display:flex;flex-direction:column;gap:1.25rem;"
 	>
 		<!-- Optional Linked Trade -->
 		<div>
@@ -97,7 +83,7 @@
 				class="input-wide"
 			>
 				<option value="">-- Standalone Mistake (No Trade Linked) --</option>
-				{#each data.trades as t (t.id)}
+				{#each data.trades as t}
 					<option value={t.id}>
 						{t.date} | {t.coin || 'Trade'} ({t.position}) - PnL: {t.pnl !== null
 							? `$${t.pnl}`
@@ -140,26 +126,21 @@
 					id="coin"
 					placeholder="e.g. BTC, ETH, SOL"
 					bind:value={coin}
-					style="width:100%;padding:0.625rem 0.875rem;background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;color:var(--text-primary);font-size:0.875rem;font-family:'JetBrains Mono',monospace;"
+					class="input-wide tabular-nums"
 				/>
 			</div>
 		</div>
 
 		<!-- Category Selector -->
 		<div>
-			<span
-				id="category-label"
+			<label
 				style="display:block;font-size:0.8125rem;font-weight:600;color:var(--text-muted);margin-bottom:0.5rem;"
 			>
 				Mistake Category *
-			</span>
+			</label>
 			<input type="hidden" name="category" value={category} />
-			<div
-				role="group"
-				aria-labelledby="category-label"
-				style="display:flex;flex-wrap:wrap;gap:0.5rem;"
-			>
-				{#each categories as cat (cat)}
+			<div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+				{#each categories as cat}
 					<button
 						type="button"
 						onclick={() => (category = cat)}
@@ -178,15 +159,14 @@
 
 		<!-- Severity Selector -->
 		<div>
-			<span
-				id="severity-label"
+			<label
 				style="display:block;font-size:0.8125rem;font-weight:600;color:var(--text-muted);margin-bottom:0.5rem;"
 			>
 				Severity Rating
-			</span>
+			</label>
 			<input type="hidden" name="severity" value={severity} />
-			<div role="group" aria-labelledby="severity-label" style="display:flex;gap:0.75rem;">
-				{#each severities as s (s.value)}
+			<div style="display:flex;gap:0.75rem;">
+				{#each severities as s}
 					<button
 						type="button"
 						onclick={() => (severity = s.value)}
@@ -264,10 +244,10 @@
 		<div
 			style="display:flex;align-items:center;justify-content:flex-end;gap:1rem;margin-top:0.5rem;"
 		>
-			<a href={resolve('/mistakes')} class="link-muted"> Cancel </a>
+			<a href="/mistakes" class="link-muted"> Cancel </a>
 			<button
 				type="submit"
-				style="padding:0.625rem 1.5rem;background:var(--accent);border:none;border-radius:0.5rem;color:#fff;font-size:0.875rem;font-weight:600;cursor:pointer;"
+				style="padding:0.625rem 1.5rem;background:var(--accent);border:none;border-radius:0.5rem;color:var(--on-accent);font-size:0.875rem;font-weight:600;cursor:pointer;"
 			>
 				Save Mistake Entry
 			</button>

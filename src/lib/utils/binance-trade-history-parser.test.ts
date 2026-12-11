@@ -38,3 +38,18 @@ test('groups order IDs by symbol and trims a BOM and header whitespace', () => {
 		'ETHUSDT::123'
 	]);
 });
+
+test('uses opening rows for the entry time and duration', () => {
+	const csv = [
+		header,
+		'2026-11-10 10:30:00,BTCUSDT,SELL,0.01,71000,10,0.1USDT,2',
+		'2026-11-10 08:00:00,BTCUSDT,BUY,0.01,70000,0,0.1USDT,1'
+	].join('\n');
+	expect(parseTradeHistoryCSV(csv)[0]).toMatchObject({
+		date: '2026-11-10',
+		time: '08:00:00',
+		time_closed: '10:30:00',
+		duration: '2h 30m'
+	});
+	expect(parseTradeHistoryCSV(header + '\n' + row)[0]).not.toHaveProperty('duration');
+});

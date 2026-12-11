@@ -20,12 +20,19 @@
 
 <div style="display:flex;min-height:100vh;background:var(--bg);">
 	<Sidebar />
-	<main style="flex:1;overflow-y:auto;min-width:0;width:100%;">
+	<main class="app-main" style="flex:1;overflow-y:auto;min-width:0;width:100%;">
 		{@render children()}
 	</main>
 </div>
 
 <style>
+	/* Phone: leave room for the bottom tab bar */
+	@media (max-width: 900px) {
+		.app-main {
+			padding-bottom: 60px;
+		}
+	}
+
 	/* === Top progress bar === */
 	.nav-bar {
 		position: fixed;

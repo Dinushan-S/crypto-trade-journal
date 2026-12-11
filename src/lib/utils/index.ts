@@ -28,3 +28,13 @@ export const periodRange = (period: Period, ref = new Date()): { from: string; t
 	}
 	return { from: iso(start), to: iso(end) };
 };
+
+export function formatPnl(value: number | null | undefined, lkrRate: number | undefined): string {
+	const usd = formatCurrency(value);
+	if (value == null || !lkrRate) return usd;
+	const lkr = (Math.abs(value) * lkrRate).toLocaleString('en-LK', {
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2
+	});
+	return `${usd} / ${value < 0 ? '-' : '+'}LKR ${lkr}`;
+}

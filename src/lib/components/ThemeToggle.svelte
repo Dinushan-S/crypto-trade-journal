@@ -5,7 +5,8 @@
 <button
 	onclick={() => theme.toggle()}
 	title="Toggle theme"
-	style="display:flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:0.375rem;border:1px solid var(--border);background:transparent;color:var(--text-muted);cursor:pointer;transition:all 0.15s;"
+	aria-label="Toggle theme"
+	style="display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:0;background:transparent;color:var(--text-muted);cursor:pointer;transition:all 0.15s;"
 	onmouseenter={(e) => ((e.currentTarget as HTMLButtonElement).style.color = 'var(--text-primary)')}
 	onmouseleave={(e) => ((e.currentTarget as HTMLButtonElement).style.color = 'var(--text-muted)')}
 >

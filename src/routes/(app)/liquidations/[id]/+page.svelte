@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import Modal from '$lib/components/Modal.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
@@ -117,7 +119,7 @@
 			onclick={clearErrors}
 			style="background:color-mix(in srgb,var(--loss) 10%,transparent);border:1px solid var(--loss);border-radius:0.75rem;padding:0.75rem 1rem;margin-bottom:1rem;color:var(--loss);font-size:0.875rem;cursor:pointer;display:flex;align-items:center;justify-content:space-between;"
 		>
-			<span>⚠ {formError || form?.error}</span>
+			<span>{formError || form?.error}</span>
 			<span style="font-weight:700;margin-left:1rem;opacity:0.7;">✕</span>
 		</button>
 	{/if}
@@ -125,8 +127,8 @@
 	<!-- Header -->
 	<div class="page-header">
 		<div style="display:flex;align-items:center;gap:1rem;">
-			<a href={resolve('/liquidations')} class="link-muted">← Liquidations</a>
-			<h1 class="stat-value">Liquidation Details</h1>
+			<a href="/liquidations" class="link-muted">← Liquidations</a>
+			<h1 class="page-title">Liquidation Details</h1>
 		</div>
 		<div style="display:flex;gap:0.5rem;">
 			<button class="btn-ghost" onclick={() => (editing = !editing)}
@@ -137,7 +139,7 @@
 				disabled={deleting}
 				style="padding:0.5rem 0.875rem;background:transparent;border:1px solid var(--loss);border-radius:0.5rem;color:var(--loss);font-size:0.875rem;cursor:pointer;opacity:{deleting
 					? 0.5
-					: 1};">🗑 Delete</button
+					: 1};">Delete</button
 			>
 		</div>
 	</div>
@@ -224,9 +226,7 @@
 	{/if}
 
 	<!-- Metadata card -->
-	<div
-		style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1.5rem;margin-bottom:1.5rem;"
-	>
+	<div class="card-lg" style="margin-bottom:1.5rem;">
 		<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1.25rem;">
 			<div>
 				<span class="form-label">Date</span>
@@ -332,7 +332,7 @@
 							<th class="th">Duration</th>
 							<th class="th">Source</th>
 							<th
-								style="padding:0.625rem 0.75rem;text-align:right;font-size:0.7rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
+								style="padding:0.625rem 0.75rem;text-align:right;font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
 								>Action</th
 							>
 						</tr>
@@ -341,7 +341,7 @@
 						{#each linkedTrades as trade (trade._id)}
 							<tr class="row-divider">
 								<td
-									style="padding:0.625rem 0.75rem;font-family:'JetBrains Mono',monospace;color:var(--text-muted);white-space:nowrap;"
+									style="padding:0.625rem 0.75rem;font-family:'Geist Mono',monospace;color:var(--text-muted);white-space:nowrap;"
 									>{formatDate(trade.date)}</td
 								>
 								<td style="padding:0.625rem 0.75rem;font-weight:600;color:var(--text-primary);"
@@ -359,14 +359,14 @@
 									</span>
 								</td>
 								<td
-									style="padding:0.625rem 0.75rem;font-family:'JetBrains Mono',monospace;font-weight:600;color:{pnlColor(
+									style="padding:0.625rem 0.75rem;font-family:'Geist Mono',monospace;font-weight:600;color:{pnlColor(
 										trade.pnl
 									)};"
 								>
 									{formatCurrency(trade.pnl)}
 								</td>
 								<td
-									style="padding:0.625rem 0.75rem;font-family:'JetBrains Mono',monospace;color:var(--text-muted);"
+									style="padding:0.625rem 0.75rem;font-family:'Geist Mono',monospace;color:var(--text-muted);"
 								>
 									{trade.fee != null ? `-${trade.fee.toFixed(2)}` : '—'}
 								</td>
@@ -408,302 +408,254 @@
 
 	<!-- Delete confirmation dialog -->
 	{#if showDeleteDialog}
-		<div
-			role="presentation"
-			style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:100;display:flex;align-items:center;justify-content:center;"
-			onclick={(e) => {
-				if (e.target === e.currentTarget) showDeleteDialog = false;
-			}}
-		>
-			<div
-				style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1.5rem;max-width:400px;width:90%;"
-			>
-				<h3 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin-bottom:0.75rem;">
-					Delete Liquidation?
-				</h3>
-				<p style="font-size:0.9rem;color:var(--text-muted);margin-bottom:1.25rem;">
-					This will remove this liquidation and all its trade links. The underlying trades will
-					remain in your Trade Log.
-				</p>
-				<div style="display:flex;gap:0.75rem;justify-content:flex-end;">
-					<button
-						onclick={() => (showDeleteDialog = false)}
-						disabled={deleting}
-						style="padding:0.5rem 1rem;border:1px solid var(--border);border-radius:0.5rem;background:transparent;color:var(--text-muted);font-size:0.875rem;cursor:pointer;"
-						>Cancel</button
-					>
-					<form
-						method="POST"
-						action="?/delete"
-						use:enhance={() => {
-							deleting = true;
-							return async ({ update }) => {
-								deleting = false;
-								showDeleteDialog = false;
-								await update();
-							};
-						}}
-					>
-						<input type="hidden" name="id" value={liquidation._id} />
-						<button type="submit" disabled={deleting} class="btn-ghost"
-							>{deleting ? 'Deleting...' : 'Delete'}</button
-						>
-					</form>
-				</div>
-			</div>
-		</div>
+		<ConfirmDialog
+			title="Delete this liquidation?"
+			message="The liquidation and its trade links will be removed. The trades themselves stay in your Trade Log."
+			action="?/delete"
+			fields={{ id: liquidation._id }}
+			onclose={() => (showDeleteDialog = false)}
+		/>
 	{/if}
 
 	<!-- Trade picker modal -->
 	{#if showModal}
-		<div
-			role="presentation"
-			style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:100;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:2rem 1rem;"
-			onclick={(e) => {
-				if (e.target === e.currentTarget) closeModal();
-			}}
+		<Modal
+			onclose={closeModal}
+			label="Link trades to liquidation"
+			width="800px"
+			style="padding:0;min-height:400px;display:flex;flex-direction:column;"
 		>
+			<!-- Modal header -->
 			<div
-				style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;max-width:800px;width:100%;min-height:400px;display:flex;flex-direction:column;"
+				style="padding:1rem 1.25rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;"
 			>
-				<!-- Modal header -->
-				<div
-					style="padding:1rem 1.25rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;"
+				<h3 style="font-size:1rem;font-weight:600;color:var(--text-primary);">
+					Link Trades to Liquidation
+				</h3>
+				<button
+					onclick={closeModal}
+					style="padding:0.25rem 0.5rem;background:transparent;border:none;font-size:1.1rem;color:var(--text-muted);cursor:pointer;"
+					>✕</button
 				>
-					<h3 style="font-size:1rem;font-weight:600;color:var(--text-primary);">
-						Link Trades to Liquidation
-					</h3>
-					<button
-						onclick={closeModal}
-						style="padding:0.25rem 0.5rem;background:transparent;border:none;font-size:1.1rem;color:var(--text-muted);cursor:pointer;"
-						>✕</button
+			</div>
+
+			<!-- Filters -->
+			<div
+				style="padding:0.875rem 1.25rem;border-bottom:1px solid var(--border);display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;"
+			>
+				<div>
+					<label class="form-label">Coin</label>
+					<input
+						type="text"
+						bind:value={modalCoinFilter}
+						oninput={() => (modalSearchPage = 1)}
+						placeholder="BTC, ETH…"
+						class="input"
+						style="width:120px;"
+					/>
+				</div>
+				<div>
+					<label class="form-label">Result</label>
+					<select
+						bind:value={modalResultFilter}
+						onchange={() => (modalSearchPage = 1)}
+						class="input"
+						style="width:120px;"
 					>
+						<option value="all">All</option>
+						<option value="win">Win</option>
+						<option value="loss">Loss</option>
+						<option value="be">BE</option>
+					</select>
 				</div>
-
-				<!-- Filters -->
-				<div
-					style="padding:0.875rem 1.25rem;border-bottom:1px solid var(--border);display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;"
-				>
-					<div>
-						<label class="form-label" for="modal-coin-filter">Coin</label>
-						<input
-							type="text"
-							id="modal-coin-filter"
-							bind:value={modalCoinFilter}
-							oninput={() => (modalSearchPage = 1)}
-							placeholder="BTC, ETH…"
-							class="input"
-							style="width:120px;"
-						/>
-					</div>
-					<div>
-						<label class="form-label" for="modal-result-filter">Result</label>
-						<select
-							id="modal-result-filter"
-							bind:value={modalResultFilter}
-							onchange={() => (modalSearchPage = 1)}
-							class="input"
-							style="width:120px;"
-						>
-							<option value="all">All</option>
-							<option value="win">Win</option>
-							<option value="loss">Loss</option>
-							<option value="be">BE</option>
-						</select>
-					</div>
-					<div style="margin-left:auto;display:flex;gap:0.5rem;align-items:center;">
-						<span class="muted-sm">
-							{filteredTrades.length} found · Page {modalSearchPage}/{totalFilteredPages}
-						</span>
-						<span
-							style="font-size:0.8rem;font-weight:600;color:{hasAnyUnlinkedSelected
-								? 'var(--accent)'
-								: 'var(--text-muted)'};"
-						>
-							{selectedCount} selected
-						</span>
-					</div>
+				<div style="margin-left:auto;display:flex;gap:0.5rem;align-items:center;">
+					<span class="muted-sm">
+						{filteredTrades.length} found · Page {modalSearchPage}/{totalFilteredPages}
+					</span>
+					<span
+						style="font-size:0.8rem;font-weight:600;color:{hasAnyUnlinkedSelected
+							? 'var(--accent)'
+							: 'var(--text-muted)'};"
+					>
+						{selectedCount} selected
+					</span>
 				</div>
+			</div>
 
-				<!-- Trade list -->
-				<div style="flex:1;overflow-y:auto;">
-					{#if allUserTrades.length === 0}
-						<div style="padding:3rem;text-align:center;color:var(--text-muted);">
-							No trades found.
-						</div>
-					{:else}
-						<table class="table">
-							<thead>
-								<tr
-									style="background:var(--bg);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:1;"
+			<!-- Trade list -->
+			<div style="flex:1;overflow-y:auto;">
+				{#if allUserTrades.length === 0}
+					<div class="empty-cell">No trades found.</div>
+				{:else}
+					<table class="table">
+						<thead>
+							<tr class="thead-row" style="position:sticky;top:0;z-index:1;">
+								<th
+									class="td"
+									style="text-align:center;font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;width:40px;"
 								>
-									<th
-										style="padding:0.5rem 0.75rem;text-align:center;font-size:0.7rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;width:40px;"
-									>
+									<input
+										type="checkbox"
+										checked={allModalSelected}
+										onchange={(e) => toggleModalSelectAll((e.target as HTMLInputElement).checked)}
+										style="cursor:pointer;accent-color:var(--accent);"
+									/>
+								</th>
+								<th
+									class="td"
+									style="text-align:left;font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
+									>Date</th
+								>
+								<th
+									class="td"
+									style="text-align:left;font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
+									>Coin</th
+								>
+								<th
+									class="td"
+									style="text-align:left;font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
+									>Pos</th
+								>
+								<th
+									class="td"
+									style="text-align:right;font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
+									>PnL</th
+								>
+								<th
+									class="td"
+									style="text-align:left;font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
+									>Result</th
+								>
+							</tr>
+						</thead>
+						<tbody>
+							{#each pagedTrades as trade}
+								<tr
+									style="border-bottom:1px solid var(--border);background:{alreadyLinkedIds.has(
+										trade._id
+									)
+										? 'color-mix(in srgb,var(--accent) 8%,transparent)'
+										: 'transparent'};"
+								>
+									<td class="td" style="text-align:center;">
 										<input
 											type="checkbox"
-											checked={allModalSelected}
-											onchange={(e) => toggleModalSelectAll((e.target as HTMLInputElement).checked)}
-											style="cursor:pointer;accent-color:var(--accent);"
+											checked={selectedModalIds.has(trade._id)}
+											onchange={(e) =>
+												toggleModalTradeSelect(trade._id, (e.target as HTMLInputElement).checked)}
+											disabled={alreadyLinkedIds.has(trade._id)}
+											style="cursor:{alreadyLinkedIds.has(trade._id)
+												? 'not-allowed'
+												: 'pointer'};accent-color:var(--accent);opacity:{alreadyLinkedIds.has(
+												trade._id
+											)
+												? 0.6
+												: 1}"
 										/>
-									</th>
-									<th
-										style="padding:0.5rem 0.75rem;text-align:left;font-size:0.7rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
-										>Date</th
+									</td>
+									<td
+										class="td-mono"
+										style="color:var(--text-muted);white-space:nowrap;font-size:0.75rem;"
+										>{formatDate(trade.date)}</td
 									>
-									<th
-										style="padding:0.5rem 0.75rem;text-align:left;font-size:0.7rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
-										>Coin</th
+									<td class="td" style="font-weight:600;color:var(--text-primary);font-size:0.8rem;"
+										>{trade.coin}</td
 									>
-									<th
-										style="padding:0.5rem 0.75rem;text-align:left;font-size:0.7rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
-										>Pos</th
-									>
-									<th
-										style="padding:0.5rem 0.75rem;text-align:right;font-size:0.7rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
-										>PnL</th
-									>
-									<th
-										style="padding:0.5rem 0.75rem;text-align:left;font-size:0.7rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
-										>Result</th
-									>
-								</tr>
-							</thead>
-							<tbody>
-								{#each pagedTrades as trade (trade._id)}
-									<tr
-										style="border-bottom:1px solid var(--border);background:{alreadyLinkedIds.has(
-											trade._id
-										)
-											? 'color-mix(in srgb,var(--accent) 8%,transparent)'
-											: 'transparent'};"
-									>
-										<td style="padding:0.5rem 0.75rem;text-align:center;">
-											<input
-												type="checkbox"
-												checked={selectedModalIds.has(trade._id)}
-												onchange={(e) =>
-													toggleModalTradeSelect(trade._id, (e.target as HTMLInputElement).checked)}
-												disabled={alreadyLinkedIds.has(trade._id)}
-												style="cursor:{alreadyLinkedIds.has(trade._id)
-													? 'not-allowed'
-													: 'pointer'};accent-color:var(--accent);opacity:{alreadyLinkedIds.has(
-													trade._id
-												)
-													? 0.6
-													: 1}"
-											/>
-										</td>
-										<td
-											style="padding:0.5rem 0.75rem;font-family:'JetBrains Mono',monospace;color:var(--text-muted);white-space:nowrap;font-size:0.75rem;"
-											>{formatDate(trade.date)}</td
-										>
-										<td
-											style="padding:0.5rem 0.75rem;font-weight:600;color:var(--text-primary);font-size:0.8rem;"
-											>{trade.coin}</td
-										>
-										<td class="td">
-											<span
-												style="padding:0.1rem 0.4rem;border-radius:0.25rem;font-size:0.7rem;font-weight:600;
+									<td class="td">
+										<span
+											style="padding:0.1rem 0.4rem;border-radius:0.25rem;font-size:0.75rem;font-weight:600;
                         background:{trade.position === 'Long'
-													? 'color-mix(in srgb,var(--win) 15%,transparent)'
-													: 'color-mix(in srgb,var(--loss) 15%,transparent)'};
+												? 'color-mix(in srgb,var(--win) 15%,transparent)'
+												: 'color-mix(in srgb,var(--loss) 15%,transparent)'};
                         color:{trade.position === 'Long' ? 'var(--win)' : 'var(--loss)'};"
-											>
-												{trade.position}
-											</span>
-										</td>
-										<td
-											style="padding:0.5rem 0.75rem;font-family:'JetBrains Mono',monospace;font-weight:600;text-align:right;color:{pnlColor(
-												trade.pnl
-											)};">{formatCurrency(trade.pnl)}</td
 										>
-										<td class="td">
-											<span
-												style="font-size:0.7rem;font-weight:600;color:{trade.win
-													? 'var(--win)'
-													: trade.loss
-														? 'var(--loss)'
-														: 'var(--text-muted)'};"
-											>
-												{trade.win ? 'Win' : trade.loss ? 'Loss' : trade.be ? 'BE' : '—'}
-											</span>
-										</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					{/if}
-				</div>
-
-				<!-- Pagination -->
-				{#if allUserTrades.length > 0 && totalFilteredPages > 1}
-					<div
-						style="padding:0.625rem 1.25rem;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:center;gap:0.5rem;"
-					>
-						<button
-							onclick={() => (modalSearchPage = Math.max(1, modalSearchPage - 1))}
-							disabled={modalSearchPage <= 1}
-							style="padding:0.25rem 0.625rem;border:1px solid var(--border);border-radius:0.25rem;background:transparent;color:var(--text-muted);font-size:0.8rem;cursor:pointer;opacity:{modalSearchPage <=
-							1
-								? 0.4
-								: 1};">← Prev</button
-						>
-						<span style="font-size:0.8rem;color:var(--text-muted);min-width:80px;text-align:center;"
-							>Page {modalSearchPage} of {totalFilteredPages}</span
-						>
-						<button
-							onclick={() => (modalSearchPage = Math.min(totalFilteredPages, modalSearchPage + 1))}
-							disabled={modalSearchPage >= totalFilteredPages}
-							style="padding:0.25rem 0.625rem;border:1px solid var(--border);border-radius:0.25rem;background:transparent;color:var(--text-muted);font-size:0.8rem;cursor:pointer;opacity:{modalSearchPage >=
-							totalFilteredPages
-								? 0.4
-								: 1};">Next →</button
-						>
-					</div>
+											{trade.position}
+										</span>
+									</td>
+									<td
+										style="padding:0.5rem 0.75rem;font-family:'Geist Mono',monospace;font-weight:600;text-align:right;color:{pnlColor(
+											trade.pnl
+										)};">{formatCurrency(trade.pnl)}</td
+									>
+									<td class="td">
+										<span
+											style="font-size:0.75rem;font-weight:600;color:{trade.win
+												? 'var(--win)'
+												: trade.loss
+													? 'var(--loss)'
+													: 'var(--text-muted)'};"
+										>
+											{trade.win ? 'Win' : trade.loss ? 'Loss' : trade.be ? 'BE' : '—'}
+										</span>
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
 				{/if}
-
-				<!-- Modal footer -->
-				<form
-					method="POST"
-					action="?/addTrades"
-					use:enhance={() => {
-						linking = true;
-						return async ({ result, update }) => {
-							linking = false;
-							if (result.type === 'redirect') closeModal();
-							await update({ reset: false });
-						};
-					}}
-					style="padding:1rem 1.25rem;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:0.75rem;"
-				>
-					<input type="hidden" name="liquidationId" value={liquidation._id} />
-					<input type="hidden" name="tradeIds" value={Array.from(selectedModalIds).join(',')} />
-					{#if form?.error}<p role="alert" style="color:var(--loss);">{form.error}</p>{/if}
-					<span class="muted-sm">
-						{linkedTrades.length} already linked · {getAvailableTrades().length} available
-					</span>
-					<div style="display:flex;gap:0.5rem;">
-						<button
-							type="button"
-							onclick={closeModal}
-							style="padding:0.5rem 1rem;border:1px solid var(--border);border-radius:0.5rem;background:transparent;color:var(--text-muted);font-size:0.85rem;cursor:pointer;"
-							>Cancel</button
-						>
-						<button
-							type="submit"
-							disabled={linking || !hasAnyUnlinkedSelected}
-							style="padding:0.5rem 1.25rem;background:{hasAnyUnlinkedSelected
-								? 'var(--loss)'
-								: 'var(--border)'};color:#fff;border:none;border-radius:0.5rem;font-size:0.85rem;font-weight:600;cursor:pointer;opacity:{hasAnyUnlinkedSelected
-								? 1
-								: 0.5};"
-						>
-							{linking ? 'Saving...' : 'Save Links (' + selectedCount + ')'}
-						</button>
-					</div>
-				</form>
 			</div>
-		</div>
+
+			<!-- Pagination -->
+			{#if allUserTrades.length > 0 && totalFilteredPages > 1}
+				<div
+					style="padding:0.625rem 1.25rem;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:center;gap:0.5rem;"
+				>
+					<button
+						onclick={() => (modalSearchPage = Math.max(1, modalSearchPage - 1))}
+						disabled={modalSearchPage <= 1}
+						class="btn-sm">← Prev</button
+					>
+					<span class="muted-sm" style="min-width:80px;text-align:center;"
+						>Page {modalSearchPage} of {totalFilteredPages}</span
+					>
+					<button
+						onclick={() => (modalSearchPage = Math.min(totalFilteredPages, modalSearchPage + 1))}
+						disabled={modalSearchPage >= totalFilteredPages}
+						class="btn-sm">Next →</button
+					>
+				</div>
+			{/if}
+
+			<!-- Modal footer -->
+			<form
+				method="POST"
+				action="?/addTrades"
+				use:enhance={() => {
+					linking = true;
+					return async ({ result, update }) => {
+						linking = false;
+						if (result.type === 'redirect') closeModal();
+						await update({ reset: false });
+					};
+				}}
+				style="padding:1rem 1.25rem;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:0.75rem;"
+			>
+				<input type="hidden" name="liquidationId" value={liquidation._id} />
+				<input type="hidden" name="tradeIds" value={Array.from(selectedModalIds).join(',')} />
+				{#if form?.error}<p role="alert" style="color:var(--loss);">{form.error}</p>{/if}
+				<span class="muted-sm">
+					{linkedTrades.length} already linked · {getAvailableTrades().length} available
+				</span>
+				<div style="display:flex;gap:0.5rem;">
+					<button
+						type="button"
+						onclick={closeModal}
+						style="padding:0.5rem 1rem;border:1px solid var(--border);border-radius:0.5rem;background:transparent;color:var(--text-muted);font-size:0.85rem;cursor:pointer;"
+						>Cancel</button
+					>
+					<button
+						type="submit"
+						disabled={linking || !hasAnyUnlinkedSelected}
+						style="padding:0.5rem 1.25rem;background:{hasAnyUnlinkedSelected
+							? 'var(--loss)'
+							: 'var(--border)'};color:var(--on-status);border:none;border-radius:0.5rem;font-size:0.85rem;font-weight:600;cursor:pointer;opacity:{hasAnyUnlinkedSelected
+							? 1
+							: 0.5};"
+					>
+						{linking ? 'Saving...' : 'Save Links (' + selectedCount + ')'}
+					</button>
+				</div>
+			</form>
+		</Modal>
 	{/if}
 </div>

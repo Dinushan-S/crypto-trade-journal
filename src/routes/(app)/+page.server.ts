@@ -1,38 +1,40 @@
 import type { PageServerLoad } from './$types';
 import { api } from '../../../convex/_generated/api';
 import type { FunctionReturnType } from 'convex/server';
-import type { Doc } from '../../../convex/_generated/dataModel';
 
 export const load: PageServerLoad = async ({ locals: { convex }, cookies }) => {
 	const calendarTz = cookies.get('calendarTz') ?? 'local';
+	const dashView: 'simple' | 'detailed' =
+		cookies.get('dashView') === 'simple' ? 'simple' : 'detailed';
 
 	const [allTrades, allLedger] = await Promise.all([
 		convex.query(api.trades.getTrades, {}).catch(() => []),
 		convex.query(api.ledger.getLedger, {}).catch(() => [])
 	]);
 
-	const trades = allTrades ?? [];
-	const ledger = allLedger ?? [];
+	const trades: any[] = allTrades ?? [];
+	const ledger: any[] = allLedger ?? [];
 
 	const totalTrades = trades.length;
 	const completedTrades = trades.filter((t) => !t.is_group || t.status === 'Closed');
-	const wins = trades.filter((t) => t.win).length;
+	const wins = trades.filter((t: any) => t.win).length;
 	const winRate = completedTrades.length > 0 ? (wins / completedTrades.length) * 100 : 0;
-	const netPnl = trades.reduce((s, t) => s + (t.pnl ?? 0), 0);
+	const netPnl = trades.reduce((s: number, t: any) => s + (t.pnl ?? 0), 0);
 	const avgPnl = totalTrades > 0 ? netPnl / totalTrades : 0;
 
-	const deposits = ledger.filter((l) => l.type === 'deposit');
-	const withdrawals = ledger.filter((l) => l.type === 'withdrawal');
-	const totalDeposited = deposits.reduce((s, l) => s + (l.usd_received ?? 0), 0);
-	const totalWithdrawn = withdrawals.reduce((s, l) => s + (l.usd_quantity ?? 0), 0);
-	const totalLkrIn = deposits.reduce((s, l) => s + (l.fiat_sent ?? 0), 0);
-	const totalLkrOut = withdrawals.reduce((s, l) => s + (l.fiat_amount ?? 0), 0);
+	const deposits = ledger.filter((l: any) => l.type === 'deposit');
+	const withdrawals = ledger.filter((l: any) => l.type === 'withdrawal');
+	const totalDeposited = deposits.reduce((s: number, l: any) => s + (l.usd_received ?? 0), 0);
+	const totalWithdrawn = withdrawals.reduce((s: number, l: any) => s + (l.usd_quantity ?? 0), 0);
+	const totalLkrIn = deposits.reduce((s: number, l: any) => s + (l.fiat_sent ?? 0), 0);
+	const totalLkrOut = withdrawals.reduce((s: number, l: any) => s + (l.fiat_amount ?? 0), 0);
 	const netContributionLkr = totalLkrIn - totalLkrOut;
 
-	const recentTrades = trades.slice(0, 5).map((t) => ({
+	const recentTrades = trades.slice(0, 8).map((t: any) => ({
 		id: t._id,
 		coin: t.coin,
 		position: t.position,
+		entry_price: t.entry_price ?? null,
 		pnl: t.pnl,
 		date: t.date,
 		win: t.win,
@@ -40,11 +42,12 @@ export const load: PageServerLoad = async ({ locals: { convex }, cookies }) => {
 		be: t.be
 	}));
 
-	const recentLedger = ledger.slice(0, 3).map((l) => ({
+	const recentLedger = ledger.slice(0, 4).map((l: any) => ({
 		id: l._id,
 		type: l.type,
 		date: l.date,
 		fiat_sent: l.fiat_sent,
+		fiat_amount: l.fiat_amount,
 		usd_received: l.usd_received,
 		usd_quantity: l.usd_quantity
 	}));
@@ -52,12 +55,7 @@ export const load: PageServerLoad = async ({ locals: { convex }, cookies }) => {
 	// Monthly PnL
 	// Read history in separate bounded transactions; the list query only reads saved summaries.
 	const tradeById = new Map(trades.map((t) => [t._id, t]));
-	type CloseEvent = Omit<Doc<'trades'>, 'time'> & {
-		completed: boolean;
-		outcome_win: boolean;
-		time: string | null | undefined;
-	};
-	const closeEvents: CloseEvent[] = [];
+	const closeEvents: any[] = [];
 	let cursor: string | null = null;
 	do {
 		const history: FunctionReturnType<typeof api.trades.getTradeCloseEvents> = await convex.query(
@@ -105,9 +103,9 @@ export const load: PageServerLoad = async ({ locals: { convex }, cookies }) => {
 		.slice(0, 10);
 
 	// Win/Loss/BE counts
-	const winCount = trades.filter((t) => t.win === true).length;
-	const lossCount = completedTrades.filter((t) => t.loss).length;
-	const beCount = completedTrades.filter((t) => t.be).length;
+	const winCount = trades.filter((t: any) => t.win === true).length;
+	const lossCount = completedTrades.filter((t: any) => t.loss).length;
+	const beCount = completedTrades.filter((t: any) => t.be).length;
 
 	// Daily stats
 	type DayTrade = {
@@ -184,6 +182,25 @@ export const load: PageServerLoad = async ({ locals: { convex }, cookies }) => {
 		.map((m) => ({ ...m, netUsd: m.depositedUsd - m.withdrawnUsd }))
 		.sort((a, b) => b.month.localeCompare(a.month));
 
+	// Equity per day: running deposits - withdrawals + realised PnL.
+	const dayDelta: Record<string, number> = {};
+	for (const [day, stat] of Object.entries(dailyStats)) dayDelta[day] = stat.netPnl;
+	for (const l of ledger) {
+		const day = l.date?.slice(0, 10);
+		if (!day) continue;
+		const amt =
+			l.type === 'deposit'
+				? (l.usd_received ?? 0)
+				: l.type === 'withdrawal'
+					? -(l.usd_quantity ?? 0)
+					: 0;
+		dayDelta[day] = (dayDelta[day] ?? 0) + amt;
+	}
+	let eq = 0;
+	const equitySeries = Object.keys(dayDelta)
+		.sort()
+		.map((date) => ({ date, equity: (eq += dayDelta[date]) }));
+
 	return {
 		stats: {
 			totalTrades,
@@ -198,6 +215,8 @@ export const load: PageServerLoad = async ({ locals: { convex }, cookies }) => {
 		recentLedger,
 		chartData: { monthlyPnl, coinPnl, winCount, lossCount, beCount, dailyStats },
 		monthlyLedger,
-		calendarTz
+		equitySeries,
+		calendarTz,
+		dashView
 	};
 };

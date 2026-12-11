@@ -20,3 +20,18 @@ export function validateReimportTotals(existing: Financials, incoming: Financial
 		}
 	}
 }
+
+// Binance realized PnL is gross of fees: Long = (exit - entry) * qty, Short = (entry - exit) * qty.
+// ponytail: assumes the order only closed; a one-way reversal order (close + open) skews it.
+export function derivedEntryPrice(t: {
+	position: string;
+	exit_price?: number;
+	quantity?: number;
+	pnl?: number;
+}) {
+	if (!t.exit_price || !t.quantity || t.quantity <= 0 || t.pnl === undefined) return undefined;
+	const sign = t.position === 'Long' ? 1 : t.position === 'Short' ? -1 : 0;
+	if (!sign) return undefined;
+	const entry = t.exit_price - (sign * t.pnl) / t.quantity;
+	return entry > 0 && Number.isFinite(entry) ? Math.round(entry * 1e8) / 1e8 : undefined;
+}

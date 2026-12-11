@@ -12,7 +12,8 @@ export const load: PageServerLoad = async ({ locals: { convex }, url }) => {
 		)
 	);
 	if (trades.some((t) => !t)) error(404, 'A selected trade was not found.');
-	return { trades: trades.filter((t) => t !== null) };
+	const lkr = await convex.query(api.ledger.getLkrRate, {}).catch(() => null);
+	return { lkr, trades: trades.filter((t) => t !== null) };
 };
 
 export const actions: Actions = {

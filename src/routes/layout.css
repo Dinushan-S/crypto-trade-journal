@@ -1,4 +1,4 @@
-/* Minimal reset (replaces Tailwind preflight — no utilities are used in this app). */
+/* Minimal reset (replaces Tailwind preflight). */
 *,
 *::before,
 *::after {
@@ -29,36 +29,63 @@ textarea {
 	--surface: #ffffff;
 	--border: #e2e4ea;
 	--text-primary: #0d0f14;
-	--text-muted: #6b7280;
+	--text-muted: #5b6270;
 	--win: #16a34a;
 	--loss: #dc2626;
 	--accent: #2563eb;
 	--accent-muted: #dbeafe;
+	--cell: #eef0f3;
+	--cell-text: #3b4150;
+	--on-accent: #ffffff;
+	--on-status: #ffffff;
+	--warn: #d97706;
+	--severe: #ea580c;
+	--neutral: #9ca3af;
+	--overlay: rgb(0 0 0 / 0.5);
 }
 
 .dark {
-	--bg: #0d0f14;
-	--surface: #151820;
-	--border: #1e2330;
-	--text-primary: #e8eaf0;
-	--text-muted: #5a6070;
-	--win: #22c55e;
-	--loss: #ef4444;
-	--accent: #3b82f6;
-	--accent-muted: #1e3a5f;
+	--bg: #12151b;
+	--surface: #181c24;
+	--border: #252b36;
+	--text-primary: #e6e8ee;
+	--text-muted: #8f97a6;
+	--win: #3fb950;
+	--loss: #f0605d;
+	--accent: #7aa2f7;
+	--accent-muted: #22304d;
+	--cell: #161a21;
+	--cell-text: #c3c8d2;
+	--on-accent: #0d1117;
+	--on-status: #ffffff;
+	--warn: #f59e0b;
+	--severe: #f97316;
+	--neutral: #5a6170;
+	--overlay: rgb(0 0 0 / 0.6);
+	color-scheme: dark;
 }
 
 body {
 	background-color: var(--bg);
 	color: var(--text-primary);
-	font-family: 'DM Sans', sans-serif;
+	font-family: Geist, sans-serif;
 }
 
 .font-mono,
 code,
 pre,
 .tabular-nums {
-	font-family: 'JetBrains Mono', monospace;
+	font-family: 'Geist Mono', monospace;
+}
+
+.tabular-nums,
+.num {
+	font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
 }
 
 /* ---------------------------------------------------------------------------
@@ -106,7 +133,7 @@ pre,
 .th {
 	padding: 0.625rem 0.75rem;
 	text-align: left;
-	font-size: 0.7rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	color: var(--text-muted);
 	text-transform: uppercase;
@@ -119,7 +146,7 @@ pre,
 
 .td-mono {
 	padding: 0.5rem 0.75rem;
-	font-family: 'JetBrains Mono', monospace;
+	font-family: 'Geist Mono', monospace;
 }
 
 .thead-row {
@@ -144,7 +171,7 @@ pre,
 
 .field-label {
 	display: block;
-	font-size: 0.7rem;
+	font-size: 0.75rem;
 	color: var(--text-muted);
 	margin-bottom: 0.25rem;
 	text-transform: uppercase;
@@ -153,7 +180,7 @@ pre,
 
 .form-label {
 	display: block;
-	font-size: 0.7rem;
+	font-size: 0.75rem;
 	font-weight: 600;
 	color: var(--text-muted);
 	margin-bottom: 0.25rem;
@@ -163,7 +190,7 @@ pre,
 
 /* Values */
 .stat-value {
-	font-family: 'JetBrains Mono', monospace;
+	font-family: 'Geist Mono', monospace;
 	font-size: 1.25rem;
 	font-weight: 600;
 	color: var(--text-primary);
@@ -224,7 +251,7 @@ pre,
 	font-size: 0.875rem;
 	width: 100%;
 	box-sizing: border-box;
-	font-family: 'JetBrains Mono', monospace;
+	font-family: 'Geist Mono', monospace;
 }
 
 .btn-ghost {
@@ -242,7 +269,7 @@ pre,
 	border: none;
 	border-radius: 0.5rem;
 	background: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 	font-size: 0.875rem;
 	font-weight: 600;
 	cursor: pointer;
@@ -284,7 +311,7 @@ pre,
 }
 
 .field-label-tight {
-	font-size: 0.7rem;
+	font-size: 0.75rem;
 	color: var(--text-muted);
 	text-transform: uppercase;
 	letter-spacing: 0.05em;
@@ -318,8 +345,218 @@ pre,
 }
 
 .stat-value-lg {
-	font-family: 'JetBrains Mono', monospace;
+	font-family: 'Geist Mono', monospace;
 	font-size: 1.5rem;
 	font-weight: 700;
 	color: var(--text-primary);
+}
+
+.btn-danger {
+	padding: 0.5rem 1rem;
+	border: none;
+	border-radius: 0.5rem;
+	background: var(--loss);
+	color: var(--on-status);
+	font-size: 0.875rem;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.btn-danger:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.card-lg {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 0.75rem;
+	padding: 1.5rem;
+}
+
+.card-sm {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 0.75rem;
+	padding: 1rem;
+}
+
+.empty-state {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 0.75rem;
+	padding: 3rem;
+	text-align: center;
+}
+
+.empty-cell {
+	padding: 3rem;
+	text-align: center;
+	color: var(--text-muted);
+}
+
+.subtitle {
+	color: var(--text-muted);
+	font-size: 0.875rem;
+	margin-top: 0.125rem;
+}
+
+/* Dialogs and form feedback */
+.dialog-title {
+	font-size: 1rem;
+	font-weight: 600;
+	color: var(--text-primary);
+	margin-bottom: 0.5rem;
+}
+
+.dialog-body {
+	font-size: 0.875rem;
+	color: var(--text-muted);
+	margin-bottom: 1.25rem;
+}
+
+.dialog-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 0.75rem;
+}
+
+.form-error {
+	padding: 0.625rem 0.875rem;
+	margin-bottom: 1rem;
+	border: 1px solid color-mix(in srgb, var(--loss) 40%, transparent);
+	border-radius: 0.5rem;
+	background: color-mix(in srgb, var(--loss) 10%, transparent);
+	color: var(--loss);
+	font-size: 0.875rem;
+}
+
+/* Toolbars, chips, utilities */
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+a.btn-ghost,
+a.btn-primary {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	text-decoration: none;
+}
+
+.btn-ghost:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.chip-win,
+.chip-loss,
+.chip-warn {
+	display: inline-block;
+	padding: 0.125rem 0.5rem;
+	border-radius: 0.25rem;
+	font-size: 0.75rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.chip-win {
+	background: color-mix(in srgb, var(--win) 15%, transparent);
+	color: var(--win);
+}
+
+.chip-loss {
+	background: color-mix(in srgb, var(--loss) 15%, transparent);
+	color: var(--loss);
+}
+
+.chip-warn {
+	margin-left: 0.375rem;
+	background: color-mix(in srgb, var(--warn) 18%, transparent);
+	color: var(--warn);
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* Page title (all pages except the dashboard, which keeps its quiet label) */
+.page-title {
+	font-family: Geist, sans-serif;
+	font-size: 1.375rem;
+	font-weight: 600;
+	line-height: 1.25;
+	letter-spacing: -0.01em;
+	color: var(--text-primary);
+}
+
+/* Small buttons: pagination, filter chips */
+.btn-sm {
+	padding: 0.25rem 0.625rem;
+	border: 1px solid var(--border);
+	border-radius: 0.375rem;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: 0.8rem;
+	cursor: pointer;
+}
+
+.btn-sm:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.btn-sm[aria-current='page'],
+.btn-sm[aria-pressed='true'] {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 12%, transparent);
+	color: var(--accent);
+}
+
+/* Segmented control. A button may set --seg-on / --seg-on-text for a semantic colour. */
+.seg {
+	display: inline-flex;
+	gap: 0.125rem;
+	padding: 0.25rem;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 0.5rem;
+}
+
+.seg-btn {
+	padding: 0.375rem 1rem;
+	border: none;
+	border-radius: 0.375rem;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: 0.875rem;
+	font-weight: 500;
+	cursor: pointer;
+	transition:
+		background-color 0.15s ease-out,
+		color 0.15s ease-out;
+}
+
+.seg-btn[aria-pressed='true'] {
+	background: var(--seg-on, var(--accent));
+	color: var(--seg-on-text, var(--on-accent));
+}
+
+::placeholder {
+	color: var(--text-muted);
+	opacity: 1;
+}
+
+.form-ok {
+	margin-top: 0.75rem;
+	font-size: 0.8rem;
+	color: var(--win);
 }

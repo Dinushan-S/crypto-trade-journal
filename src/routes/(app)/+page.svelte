@@ -1,21 +1,45 @@
 <script lang="ts">
-	import { formatCurrency, formatDate } from '$lib/utils';
-	import { type ViewTz } from '$lib/utils/sessions';
-	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import type { Chart } from 'chart.js';
-	import type { PageData } from './$types';
+	import { type ViewTz } from '$lib/utils/sessions';
+	import EquityCurve from '$lib/components/dashboard/EquityCurve.svelte';
+	import PnlCalendar from '$lib/components/dashboard/PnlCalendar.svelte';
+	import ChartsRow from '$lib/components/dashboard/ChartsRow.svelte';
+	import DepositsWithdrawals from '$lib/components/dashboard/DepositsWithdrawals.svelte';
+	import SimpleView from '$lib/components/dashboard/SimpleView.svelte';
+	import {
+		usd,
+		signed,
+		pnlClass,
+		price,
+		lkr,
+		shortDate,
+		ymOf,
+		type DayStat
+	} from '$lib/components/dashboard/format';
 
-	type DayStat = PageData['chartData']['dailyStats'][string];
-
-	let { data }: { data: PageData } = $props();
+	let { data } = $props();
 	const stats = $derived(data.stats);
-	const recentTrades = $derived(data.recentTrades);
-	const recentLedger = $derived(data.recentLedger);
 	const chartData = $derived(data.chartData);
-	const monthlyLedger = $derived(data.monthlyLedger);
+	const equity = $derived(stats.totalDeposited - stats.totalWithdrawn + stats.netPnl);
 
-	// Stored trade date/time are Colombo (LKR, UTC+05:30). Re-bucket to UTC day and clock for the UTC view.
+	// ---- view switch (cookie so the server renders the right view first) ----
+	// svelte-ignore state_referenced_locally
+	let view = $state<'simple' | 'detailed'>(data.dashView);
+	function setView(v: 'simple' | 'detailed') {
+		view = v;
+		document.cookie = `dashView=${v}; path=/; max-age=31536000; samesite=lax`;
+		if (v === 'detailed') scrollTo({ top: 0 });
+	}
+
+	const RANGES = ['1M', '3M', 'YTD', 'All'] as const;
+	let range = $state<(typeof RANGES)[number]>('3M');
+
+	// ---- calendar: stored dates/times are Colombo (UTC+05:30); the UTC view re-buckets them ----
+	// svelte-ignore state_referenced_locally
+	let dayTz = $state<ViewTz>(data.calendarTz === 'utc' ? 'utc' : 'colombo');
+	let calMonth = $state(ymOf(new Date()));
+	let selectedDay = $state<string | null>(null);
+
 	function utcDateFromColombo(dateStr: string, timeStr: string | null): string {
 		if (!timeStr) return dateStr;
 		const d = new Date(`${dateStr}T${timeStr}+05:30`);
@@ -31,12 +55,12 @@
 		const ss = p[2] != null && !Number.isNaN(p[2]) ? `:${String(p[2]).padStart(2, '0')}` : '';
 		return `${hh}:${mm}${ss}`;
 	}
-	const dailyStats = $derived(data.chartData.dailyStats);
-	const dailyStatsView = $derived.by(() => {
+	const dailyStatsView = $derived.by((): Record<string, DayStat> => {
+		const dailyStats = chartData.dailyStats as Record<string, DayStat>;
 		if (dayTz !== 'utc') return dailyStats;
 		const out: Record<string, DayStat> = {};
 		for (const [day, stat] of Object.entries(dailyStats)) {
-			for (const tr of stat.trades) {
+			for (const tr of stat.trades ?? []) {
 				const uDay = utcDateFromColombo(tr.date_closed ?? tr.date_opened ?? day, tr.time);
 				if (!out[uDay]) out[uDay] = { netPnl: 0, tradeCount: 0, trades: [] };
 				out[uDay].netPnl += tr.pnl ?? 0;
@@ -46,994 +70,486 @@
 		}
 		return out;
 	});
-
-	let ledgerPage = $state(0); // 0-based, 6 months per page
-	const ledgerPageMonths = $derived(monthlyLedger.slice(ledgerPage * 6, ledgerPage * 6 + 6));
-	const ledgerTotalPages = $derived(Math.ceil(monthlyLedger.length / 6));
-
-	const ledgerAllTime = $derived({
-		totalIn: monthlyLedger.reduce((s, m) => s + m.depositedUsd, 0),
-		totalOut: monthlyLedger.reduce((s, m) => s + m.withdrawnUsd, 0),
-		totalInLkr: monthlyLedger.reduce((s, m) => s + m.depositedLkr, 0),
-		totalOutLkr: monthlyLedger.reduce((s, m) => s + m.withdrawnLkr, 0),
-		months: monthlyLedger.length
+	const selectedStat = $derived(selectedDay ? (dailyStatsView[selectedDay] ?? null) : null);
+	const selectedLabel = $derived.by(() => {
+		if (!selectedDay) return '';
+		const [y, m, d] = selectedDay.split('-').map(Number);
+		return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
+			weekday: 'long',
+			day: 'numeric',
+			month: 'long'
+		});
 	});
 
-	function fmtMonth(ym: string): string {
-		const [y, m] = ym.split('-').map(Number);
-		return new Date(y, m - 1, 1)
-			.toLocaleString('default', { month: 'short', year: '2-digit' })
-			.toUpperCase();
-	}
-
-	function fmtLkr(n: number): string {
-		if (n >= 1000000) return `LKR ${(n / 1000000).toFixed(1)}M`;
-		if (n >= 1000) return `LKR ${Math.round(n / 1000)}k`;
-		return `LKR ${n.toFixed(0)}`;
-	}
-
-	let monthlyCanvas = $state<HTMLCanvasElement | null>(null);
-	let coinCanvas = $state<HTMLCanvasElement | null>(null);
-	let wlbCanvas = $state<HTMLCanvasElement | null>(null);
-	let monthlyChart: Chart<'line'> | undefined;
-	let coinChart: Chart<'bar'> | undefined;
-	let wlbChart: Chart<'doughnut'> | undefined;
-
-	// Calendar state
-	const _now = new Date();
-	let calendarMonth = $state(
-		`${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}`
-	); // YYYY-MM (local time)
-	let expandedDay = $state<string | null>(null);
-	let dayTz = $state<ViewTz>(untrack(() => (data.calendarTz === 'utc' ? 'utc' : 'colombo')));
-
-	onMount(() => {
-		let destroyed = false;
-		(async () => {
-			const { Chart, registerables } = await import('chart.js');
-			if (destroyed) return;
-			Chart.register(...registerables);
-
-			const isDark =
-				document.documentElement.getAttribute('data-theme') === 'dark' ||
-				window.matchMedia('(prefers-color-scheme: dark)').matches;
-			const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-			const textColor = isDark ? '#8b949e' : '#6b7280';
-			const accentColor = '#3b82f6';
-			const winColor = '#22c55e';
-
-			// Monthly PnL (line)
-			if (monthlyCanvas && chartData.monthlyPnl.length > 0) {
-				monthlyChart = new Chart(monthlyCanvas, {
-					type: 'line',
-					data: {
-						labels: chartData.monthlyPnl.map((m) => m.month),
-						datasets: [
-							{
-								label: 'Cumulative PnL',
-								data: chartData.monthlyPnl.map((m) => m.cumulative),
-								borderColor: accentColor,
-								backgroundColor: 'rgba(59,130,246,0.1)',
-								fill: true,
-								tension: 0.4,
-								pointRadius: 3,
-								pointHoverRadius: 5
-							},
-							{
-								label: 'Monthly PnL',
-								data: chartData.monthlyPnl.map((m) => m.monthly),
-								borderColor: winColor,
-								backgroundColor: 'transparent',
-								borderDash: [4, 4],
-								tension: 0.3,
-								pointRadius: 2
-							}
-						]
-					},
-					options: {
-						responsive: true,
-						maintainAspectRatio: false,
-						plugins: { legend: { labels: { color: textColor, font: { size: 11 } } } },
-						scales: {
-							x: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 10 } } },
-							y: {
-								grid: { color: gridColor },
-								ticks: { color: textColor, font: { size: 10 }, callback: (v) => `$${v}` }
-							}
-						}
-					}
-				});
-			}
-
-			// PnL by Coin (bar)
-			if (coinCanvas && chartData.coinPnl.length > 0) {
-				coinChart = new Chart(coinCanvas, {
-					type: 'bar',
-					data: {
-						labels: chartData.coinPnl.map((c) => c[0]),
-						datasets: [
-							{
-								label: 'PnL ($)',
-								data: chartData.coinPnl.map((c) => c[1]),
-								backgroundColor: chartData.coinPnl.map((c) =>
-									c[1] >= 0 ? 'rgba(34,197,94,0.7)' : 'rgba(239,68,68,0.7)'
-								),
-								borderRadius: 4
-							}
-						]
-					},
-					options: {
-						responsive: true,
-						maintainAspectRatio: false,
-						plugins: { legend: { display: false } },
-						scales: {
-							x: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 10 } } },
-							y: {
-								grid: { color: gridColor },
-								ticks: { color: textColor, font: { size: 10 }, callback: (v) => `$${v}` }
-							}
-						}
-					}
-				});
-			}
-
-			// Win/Loss/BE (doughnut)
-			if (wlbCanvas) {
-				const total = chartData.winCount + chartData.lossCount + chartData.beCount;
-				if (total > 0) {
-					wlbChart = new Chart(wlbCanvas, {
-						type: 'doughnut',
-						data: {
-							labels: ['Win', 'Loss', 'BE'],
-							datasets: [
-								{
-									data: [chartData.winCount, chartData.lossCount, chartData.beCount],
-									backgroundColor: [
-										'rgba(34,197,94,0.8)',
-										'rgba(239,68,68,0.8)',
-										'rgba(107,114,128,0.6)'
-									],
-									borderWidth: 0
-								}
-							]
-						},
-						options: {
-							responsive: true,
-							maintainAspectRatio: false,
-							cutout: '65%',
-							plugins: {
-								legend: {
-									position: 'bottom',
-									labels: { color: textColor, font: { size: 11 }, padding: 12 }
-								}
-							}
-						}
-					});
-				}
-			}
-		})();
-		return () => {
-			destroyed = true;
-			monthlyChart?.destroy();
-			coinChart?.destroy();
-			wlbChart?.destroy();
-		};
-	});
-
-	function pnlColor(pnl: number | null) {
-		if (pnl == null) return 'var(--text-muted)';
-		return pnl > 0 ? 'var(--win)' : pnl < 0 ? 'var(--loss)' : 'var(--text-muted)';
-	}
-
-	const statCards = $derived([
-		{ label: 'Total Trades', value: stats.totalTrades.toString(), accent: false },
-		{ label: 'Win Rate', value: `${stats.winRate.toFixed(1)}%`, accent: stats.winRate >= 50 },
-		{ label: 'Net PnL', value: formatCurrency(stats.netPnl), color: pnlColor(stats.netPnl) },
-		{
-			label: 'Avg PnL / Trade',
-			value: formatCurrency(stats.avgPnl),
-			color: pnlColor(stats.avgPnl)
-		},
-		{ label: 'Total Deposited', value: `$${stats.totalDeposited.toFixed(2)}`, accent: false },
-		{ label: 'Total Withdrawn', value: `$${stats.totalWithdrawn.toFixed(2)}`, accent: false },
-		{
-			label: 'Net Contribution',
-			value: `LKR ${stats.netContributionLkr.toLocaleString('en-US', { maximumFractionDigits: 0 })}`,
-			accent: false
-		}
+	const strip = $derived([
+		{ k: 'Total trades', v: String(stats.totalTrades) },
+		{ k: 'Win rate', v: `${stats.winRate.toFixed(1)}%` },
+		{ k: 'Net PnL', v: signed(stats.netPnl), c: pnlClass(stats.netPnl) },
+		{ k: 'Avg PnL / trade', v: signed(stats.avgPnl), c: pnlClass(stats.avgPnl) },
+		{ k: 'Deposited', v: usd(stats.totalDeposited) },
+		{ k: 'Withdrawn', v: usd(stats.totalWithdrawn) },
+		{ k: 'Net contribution', v: lkr(stats.netContributionLkr) }
 	]);
 
-	function calendarPrevMonth() {
-		const [y, m] = calendarMonth.split('-').map(Number);
-		const d = new Date(y, m - 2, 1); // m-2 because Date months are 0-indexed
-		calendarMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-		expandedDay = null;
-	}
-
-	function calendarNextMonth() {
-		const [y, m] = calendarMonth.split('-').map(Number);
-		const d = new Date(y, m, 1);
-		calendarMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-		expandedDay = null;
-	}
-
-	function toggleDay(dateStr: string) {
-		expandedDay = expandedDay === dateStr ? null : dateStr;
-	}
-
-	function formatMonthLabel(ym: string): string {
-		const [y, m] = ym.split('-').map(Number);
-		return new Date(y, m - 1, 1).toLocaleString('default', { month: 'long', year: 'numeric' });
-	}
-
-	function pnlIntensity(pnl: number, maxAbsPnl: number): number {
-		// Returns 0.08–0.25 opacity for background color scaling
-		if (maxAbsPnl === 0) return 0.1;
-		return 0.08 + (Math.abs(pnl) / maxAbsPnl) * 0.17;
-	}
-
-	// Derived calendar grid data
-	const calendarDays = $derived.by(() => {
-		const [y, m] = calendarMonth.split('-').map(Number);
-		const daysInMonth = new Date(y, m, 0).getDate();
-		const firstDow = new Date(y, m - 1, 1).getDay(); // 0=Sun…6=Sat
-		// Convert to Mon-first: Mon=0…Sun=6
-		const leadingBlanks = firstDow === 0 ? 6 : firstDow - 1;
-
-		const days = [];
-		// Leading invisible placeholders
-		for (let i = 0; i < leadingBlanks; i++) {
-			days.push({ blank: true, date: '', dayNum: 0, stat: null });
-		}
-		// Actual days
-		for (let d = 1; d <= daysInMonth; d++) {
-			const date = `${calendarMonth}-${String(d).padStart(2, '0')}`;
-			const stat = dailyStatsView[date] ?? null;
-			days.push({ blank: false, date, dayNum: d, stat });
-		}
-		return days;
-	});
-
-	const calendarMonthSummary = $derived.by(() => {
-		const days = calendarDays.filter((d) => !d.blank && d.stat);
-		const netPnl = days.reduce((s, d) => s + (d.stat?.netPnl ?? 0), 0);
-		const allTrades = days.flatMap((d) => d.stat?.trades ?? []);
-		const trades = new Set(allTrades.map((t) => t.id)).size;
-		const completed = allTrades.filter((t) => t.completed);
-		const wins = completed.filter((t) => t.outcome_win).length;
-		const winRate = completed.length > 0 ? (wins / completed.length) * 100 : 0;
-		const dayPnls = days.map((d) => d.stat?.netPnl ?? 0);
-		const bestDay = dayPnls.length > 0 ? Math.max(...dayPnls) : 0;
-		const worstDay = dayPnls.length > 0 ? Math.min(...dayPnls) : 0;
-		return { netPnl, trades, winRate, bestDay, worstDay };
-	});
-
-	const calendarMaxAbsPnl = $derived.by(() => {
-		const pnls = calendarDays
-			.filter((d) => !d.blank && d.stat)
-			.map((d) => Math.abs(d.stat?.netPnl ?? 0));
-		return pnls.length > 0 ? Math.max(...pnls) : 0;
-	});
+	type LedgerRow = (typeof data.recentLedger)[number];
+	const ledgerAmount = (e: LedgerRow) =>
+		e.type === 'deposit' ? (e.usd_received ?? 0) : (e.usd_quantity ?? 0);
+	const ledgerLkr = (e: LedgerRow) => (e.type === 'deposit' ? e.fiat_sent : e.fiat_amount);
 </script>
 
 <svelte:head><title>Dashboard — Qulem-Trade</title></svelte:head>
 
-<div style="padding:1.5rem;">
-	<!-- Header -->
-	<div style="margin-bottom:1.5rem;">
-		<h1 class="stat-value">Dashboard</h1>
-		<p style="color:var(--text-muted);font-size:0.875rem;margin-top:0.125rem;">
-			Overview of your trading performance
-		</p>
-	</div>
+<div class="dash">
+	<header>
+		<h1>Dashboard</h1>
+		{#if stats.totalTrades > 0}
+			<div class="tools">
+				{#if view === 'detailed'}
+					<div class="seg" role="group" aria-label="Equity range">
+						{#each RANGES as r (r)}
+							<button
+								type="button"
+								class:cur={range === r}
+								aria-pressed={range === r}
+								onclick={() => (range = r)}>{r}</button
+							>
+						{/each}
+					</div>
+				{/if}
+				<div class="seg view" role="group" aria-label="Dashboard view">
+					<button
+						type="button"
+						class:cur={view === 'simple'}
+						aria-pressed={view === 'simple'}
+						onclick={() => setView('simple')}>Simple</button
+					>
+					<button
+						type="button"
+						class:cur={view === 'detailed'}
+						aria-pressed={view === 'detailed'}
+						onclick={() => setView('detailed')}>Detailed</button
+					>
+				</div>
+			</div>
+		{/if}
+	</header>
 
-	<!-- Stat cards -->
 	{#if stats.totalTrades === 0}
-		<!-- Empty state -->
-		<div
-			style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:3rem;text-align:center;margin-bottom:1.5rem;"
-		>
-			<div style="font-size:2.5rem;margin-bottom:1rem;">📊</div>
-			<h2
-				style="font-family:'JetBrains Mono',monospace;font-size:1rem;color:var(--text-primary);margin-bottom:0.5rem;"
-			>
-				No trades yet
-			</h2>
-			<p style="color:var(--text-muted);font-size:0.875rem;margin-bottom:1.5rem;">
-				Start by importing your Binance history or adding a trade manually.
-			</p>
-			<div style="display:flex;gap:0.75rem;justify-content:center;flex-wrap:wrap;">
-				<a
-					href={resolve('/trades/import')}
-					style="padding:0.625rem 1.25rem;background:var(--accent);color:#fff;border-radius:0.5rem;text-decoration:none;font-size:0.875rem;font-weight:500;"
-					>Import CSV</a
-				>
-				<a
-					href="{resolve('/trades')}?add"
-					style="padding:0.625rem 1.25rem;border:1px solid var(--border);color:var(--text-muted);border-radius:0.5rem;text-decoration:none;font-size:0.875rem;"
-					>Add Trade</a
-				>
+		<div class="empty-state">
+			<h2>No trades yet</h2>
+			<p>Start by importing your Binance history or adding a trade manually.</p>
+			<div class="actions">
+				<a class="btn-primary" href={resolve('/trades/import')}>Import CSV</a>
+				<a class="btn-ghost" href="{resolve('/trades')}?add">Add Trade</a>
 			</div>
 		</div>
+	{:else if view === 'simple'}
+		<SimpleView
+			{equity}
+			netPnl={stats.netPnl}
+			stats={dailyStatsView}
+			latest={data.recentTrades}
+			onDetailed={() => setView('detailed')}
+		/>
 	{:else}
-		<!-- Stat cards grid -->
-		<div
-			style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.75rem;margin-bottom:1.5rem;"
-		>
-			{#each statCards as card (card.label)}
-				<div
-					style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1rem;"
-				>
-					<div
-						style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.5rem;"
-					>
-						{card.label}
-					</div>
-					<div
-						style="font-family:'JetBrains Mono',monospace;font-size:1.25rem;font-weight:700;color:{card.color ??
-							(card.accent ? 'var(--win)' : 'var(--text-primary)')};line-height:1.2;"
-					>
-						{card.value}
-					</div>
+		<section class="equity">
+			<div class="big num">{usd(equity)}</div>
+			<p class="sub">Account equity · deposits − withdrawals + net PnL</p>
+			<EquityCurve series={data.equitySeries} {range} />
+		</section>
+
+		<dl class="strip">
+			{#each strip as s (s.k)}
+				<div>
+					<dt>{s.k}</dt>
+					<dd class="num"><span class={s.c}>{s.v}</span></dd>
 				</div>
 			{/each}
-		</div>
+		</dl>
 
-		<!-- Charts row -->
-		<div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:0.75rem;margin-bottom:1.5rem;">
-			<!-- Monthly PnL Trend -->
-			<div
-				style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1rem;"
-			>
-				<div
-					style="font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.75rem;"
-				>
-					Monthly PnL Trend
-				</div>
-				{#if chartData.monthlyPnl.length > 0}
-					<div style="height:180px;position:relative;">
-						<canvas bind:this={monthlyCanvas}></canvas>
-					</div>
-				{:else}
-					<div
-						style="height:180px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.8rem;"
-					>
-						No data yet
-					</div>
-				{/if}
+		<div class="cols">
+			<div>
+				<PnlCalendar
+					stats={dailyStatsView}
+					bind:month={calMonth}
+					bind:selected={selectedDay}
+					bind:tz={dayTz}
+				/>
 			</div>
-
-			<!-- PnL by Coin -->
-			<div
-				style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1rem;"
-			>
-				<div
-					style="font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.75rem;"
-				>
-					PnL by Coin
-				</div>
-				{#if chartData.coinPnl.length > 0}
-					<div style="height:180px;position:relative;">
-						<canvas bind:this={coinCanvas}></canvas>
-					</div>
-				{:else}
-					<div
-						style="height:180px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.8rem;"
+			<div>
+				<h2>Recent trades <a class="link" href={resolve('/trades')}>View all</a></h2>
+				<table>
+					<thead
+						><tr
+							><th>Coin</th><th>Side</th><th class="r">Entry</th><th class="r">PnL</th><th class="r"
+								>Date</th
+							></tr
+						></thead
 					>
-						No data yet
-					</div>
-				{/if}
-			</div>
+					<tbody>
+						{#each data.recentTrades as t (t.id)}
+							<tr>
+								<td><a href={resolve(`/trades/${t.id}`)}>{t.coin.replace(/USDT$/, '')}</a></td>
+								<td class="side">{t.position}</td>
+								<td class="r mono num">{price(t.entry_price)}</td>
+								<td class="r mono num {pnlClass(t.pnl)}">{t.pnl == null ? '—' : signed(t.pnl)}</td>
+								<td class="r muted">{shortDate(t.date)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
 
-			<!-- Win / Loss / BE -->
-			<div
-				style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1rem;"
-			>
-				<div
-					style="font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.75rem;"
-				>
-					Win / Loss / BE
-				</div>
-				{#if chartData.winCount + chartData.lossCount + chartData.beCount > 0}
-					<div style="height:180px;position:relative;">
-						<canvas bind:this={wlbCanvas}></canvas>
-					</div>
+				<h2 class="gap">Recent ledger <a class="link" href={resolve('/ledger')}>View all</a></h2>
+				{#if data.recentLedger.length === 0}
+					<p class="muted small">No entries yet</p>
 				{:else}
-					<div
-						style="height:180px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.8rem;"
-					>
-						No data yet
-					</div>
+					<table>
+						<thead
+							><tr
+								><th>Type</th><th class="r">Amount</th><th class="r">LKR</th><th class="r">Date</th
+								></tr
+							></thead
+						>
+						<tbody>
+							{#each data.recentLedger as e (e.id)}
+								<tr>
+									<td class={e.type === 'deposit' ? 'win' : 'loss'}
+										>{e.type === 'deposit' ? 'Deposit' : 'Withdrawal'}</td
+									>
+									<td class="r mono num">{usd(ledgerAmount(e))}</td>
+									<td class="r muted">{ledgerLkr(e) ? lkr(ledgerLkr(e)) : '—'}</td>
+									<td class="r muted">{shortDate(e.date)}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
 				{/if}
 			</div>
 		</div>
 
-		<!-- Period Analysis: Calendar Heatmap -->
-		<div
-			style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1rem;margin-bottom:1.5rem;"
-		>
-			<!-- Header: month nav + summary strip -->
-			<div
-				style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.875rem;flex-wrap:wrap;gap:0.5rem;"
-			>
-				<div style="display:flex;align-items:center;gap:0.625rem;">
-					<button
-						type="button"
-						aria-label="Previous month"
-						onclick={calendarPrevMonth}
-						style="background:var(--bg);border:1px solid var(--border);color:var(--text-muted);border-radius:0.375rem;padding:3px 10px;font-size:0.75rem;cursor:pointer;"
-					>
-						← Prev
-					</button>
-					<span
-						style="font-family:'JetBrains Mono',monospace;font-size:0.875rem;font-weight:700;color:var(--text-primary);min-width:140px;text-align:center;"
-					>
-						{formatMonthLabel(calendarMonth)}
-					</span>
-					<button
-						type="button"
-						aria-label="Next month"
-						onclick={calendarNextMonth}
-						style="background:var(--bg);border:1px solid var(--border);color:var(--text-muted);border-radius:0.375rem;padding:3px 10px;font-size:0.75rem;cursor:pointer;"
-					>
-						Next →
-					</button>
-				</div>
-				<div style="display:flex;gap:1.25rem;font-size:0.75rem;">
-					<div style="text-align:center;">
-						<div
-							style="color:var(--text-muted);font-size:0.65rem;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:1px;"
-						>
-							Net PnL
-						</div>
-						<div
-							style="font-family:'JetBrains Mono',monospace;font-weight:700;color:{calendarMonthSummary.netPnl >=
-							0
-								? 'var(--win)'
-								: 'var(--loss)'};"
-						>
-							{calendarMonthSummary.netPnl >= 0 ? '+' : ''}{calendarMonthSummary.netPnl.toFixed(2)}
-						</div>
-					</div>
-					<div style="text-align:center;">
-						<div
-							style="color:var(--text-muted);font-size:0.65rem;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:1px;"
-						>
-							Trades
-						</div>
-						<div
-							style="font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--text-primary);"
-						>
-							{calendarMonthSummary.trades}
-						</div>
-					</div>
-					<div style="text-align:center;">
-						<div
-							style="color:var(--text-muted);font-size:0.65rem;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:1px;"
-						>
-							Win Rate
-						</div>
-						<div
-							style="font-family:'JetBrains Mono',monospace;font-weight:700;color:{calendarMonthSummary.winRate >=
-							50
-								? 'var(--win)'
-								: 'var(--loss)'};"
-						>
-							{calendarMonthSummary.winRate.toFixed(1)}%
-						</div>
-					</div>
-					<div style="text-align:center;">
-						<div
-							style="color:var(--text-muted);font-size:0.65rem;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:1px;"
-						>
-							Best Day
-						</div>
-						<div style="font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--win);">
-							{calendarMonthSummary.bestDay > 0 ? '+' : ''}{calendarMonthSummary.bestDay.toFixed(2)}
-						</div>
-					</div>
-					<div style="text-align:center;">
-						<div
-							style="color:var(--text-muted);font-size:0.65rem;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:1px;"
-						>
-							Worst Day
-						</div>
-						<div style="font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--loss);">
-							{calendarMonthSummary.worstDay.toFixed(2)}
-						</div>
-					</div>
-				</div>
-			</div>
-
-			<!-- Day-card timezone toggle — always visible, directly above grid -->
-			<div
-				style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.75rem;padding:0.5rem 0.625rem;background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;"
-			>
-				<span
-					style="font-size:0.7rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
-					>Day card times:</span
-				>
-				<div
-					style="display:flex;border:1px solid var(--border);border-radius:999px;overflow:hidden;"
-				>
-					<button
-						type="button"
-						onclick={() => {
-							dayTz = 'utc';
-						}}
-						aria-pressed={dayTz === 'utc'}
-						style="padding:5px 14px;font-size:0.75rem;font-weight:700;cursor:pointer;border:none;background:{dayTz ===
-						'utc'
-							? 'var(--accent)'
-							: 'transparent'};color:{dayTz === 'utc' ? '#fff' : 'var(--text-muted)'};">UTC</button
-					>
-					<button
-						type="button"
-						onclick={() => {
-							dayTz = 'colombo';
-						}}
-						aria-pressed={dayTz === 'colombo'}
-						style="padding:5px 14px;font-size:0.75rem;font-weight:700;cursor:pointer;border:none;background:{dayTz ===
-						'colombo'
-							? 'var(--accent)'
-							: 'transparent'};color:{dayTz === 'colombo' ? '#fff' : 'var(--text-muted)'};"
-						>LKR (+05:30)</button
-					>
-				</div>
-				<span
-					style="font-size:0.7rem;color:var(--text-muted);font-family:'JetBrains Mono',monospace;"
-					>{dayTz === 'utc' ? '03:02 UTC' : '08:32 LKR'} ← live · {dayTz === 'utc'
-						? 'UTC'
-						: 'LKR (+05:30)'} — open a day, Time column uses this</span
-				>
-			</div>
-
-			<!-- Day-of-week headers -->
-			<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px;">
-				{#each ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as dow (dow)}
-					<div
-						style="text-align:center;font-size:0.6rem;color:var(--text-muted);padding:3px 0;font-weight:600;letter-spacing:0.04em;"
-					>
-						{dow}
-					</div>
-				{/each}
-			</div>
-
-			<!-- Calendar grid -->
-			<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:0.75rem;">
-				{#each calendarDays as day, i (day.date || `blank-${i}`)}
-					{#if day.blank}
-						<div style="height:56px;"></div>
-					{:else if !day.stat}
-						<div
-							style="background:var(--bg);border-radius:6px;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;"
-						>
-							<span style="font-size:0.6rem;color:var(--text-muted);">{day.dayNum}</span>
-						</div>
-					{:else}
-						{@const isWin = day.stat.netPnl >= 0}
-						{@const intensity = pnlIntensity(day.stat.netPnl, calendarMaxAbsPnl)}
-						{@const isSelected = expandedDay === day.date}
-						<div
-							role="button"
-							tabindex="0"
-							onclick={() => toggleDay(day.date)}
-							onkeydown={(e) => {
-								if (e.key === 'Enter' || e.key === ' ') {
-									e.preventDefault();
-									toggleDay(day.date);
-								}
-							}}
-							style="background:{isSelected
-								? 'color-mix(in srgb,#3b82f6 20%,var(--surface))'
-								: `color-mix(in srgb,${isWin ? 'var(--win)' : 'var(--loss)'} ${Math.round(intensity * 100)}%,var(--bg))`};
-                border:{isSelected
-								? '1.5px solid #3b82f6'
-								: `1px solid color-mix(in srgb,${isWin ? 'var(--win)' : 'var(--loss)'} 35%,transparent)`};
-                border-radius:6px;height:56px;
-                display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
-                cursor:pointer;transition:opacity 0.1s;"
-							onmouseenter={(e) => {
-								if (!isSelected) (e.currentTarget as HTMLElement).style.opacity = '0.8';
-							}}
-							onmouseleave={(e) => {
-								(e.currentTarget as HTMLElement).style.opacity = '1';
-							}}
-						>
-							<span style="font-size:0.6rem;color:var(--text-muted);">{day.dayNum}</span>
-							<span
-								style="font-family:'JetBrains Mono',monospace;font-size:0.7rem;font-weight:700;color:{isWin
-									? 'var(--win)'
-									: 'var(--loss)'};"
-							>
-								{day.stat.netPnl >= 0 ? '+' : ''}{day.stat.netPnl.toFixed(2)}
-							</span>
-							<span style="font-size:0.6rem;color:var(--text-muted);"
-								>{day.stat.tradeCount} trade{day.stat.tradeCount !== 1 ? 's' : ''}</span
-							>
-						</div>
-					{/if}
-				{/each}
-			</div>
-
-			<!-- Expanded day trade panel -->
-			{#if expandedDay && dailyStatsView[expandedDay]}
-				{@const dayStat = dailyStatsView[expandedDay]}
-				{@const [, , dd] = expandedDay.split('-')}
-				{@const dayLabel = `${formatMonthLabel(calendarMonth).split(' ')[0]} ${parseInt(dd)}`}
-				<div
-					style="background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;padding:0.875rem;"
-				>
-					<div
-						style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.625rem;gap:0.75rem;flex-wrap:wrap;"
-					>
-						<span style="font-size:0.75rem;font-weight:600;color:var(--text-primary);">
-							{dayLabel} — {dayStat.tradeCount} trade{dayStat.tradeCount !== 1 ? 's' : ''} ·
-							<span style="color:{dayStat.netPnl >= 0 ? 'var(--win)' : 'var(--loss)'};">
-								{dayStat.netPnl >= 0 ? '+' : ''}{dayStat.netPnl.toFixed(2)}
-							</span>
-						</span>
+		{#if selectedDay && selectedStat}
+			<section class="day">
+				<h2>
+					{selectedLabel}
+					<span>
+						{selectedStat.tradeCount} trade{selectedStat.tradeCount === 1 ? '' : 's'} ·
+						<b class={pnlClass(selectedStat.netPnl)}>{signed(selectedStat.netPnl)}</b>
 						<button
 							type="button"
-							onclick={() => (expandedDay = null)}
-							style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:0.75rem;padding:0;"
+							class="ib"
+							aria-label="Close day"
+							onclick={() => (selectedDay = null)}
 						>
-							✕ Close
+							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+								><path d="M6 6l12 12M18 6L6 18" /></svg
+							>
 						</button>
-					</div>
-					<div class="scroll-x">
-						{#key dayTz}
-							<table style="width:100%;border-collapse:collapse;font-size:0.775rem;">
-								<thead>
-									<tr class="row-divider">
-										<th
-											style="padding:4px 8px;text-align:left;font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;font-weight:500;"
-											>Time {dayTz === 'utc' ? '(UTC)' : '(LKR)'}</th
-										>
-										<th
-											style="padding:4px 8px;text-align:left;font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;font-weight:500;"
-											>Coin</th
-										>
-										<th
-											style="padding:4px 8px;text-align:left;font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;font-weight:500;"
-											>Side</th
-										>
-										<th
-											style="padding:4px 8px;text-align:right;font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;font-weight:500;"
-											>Entry</th
-										>
-										<th
-											style="padding:4px 8px;text-align:right;font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;font-weight:500;"
-											>Exit</th
-										>
-										<th
-											style="padding:4px 8px;text-align:right;font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;font-weight:500;"
-											>PnL</th
-										>
-									</tr>
-								</thead>
-								<tbody>
-									{#each dayStat.trades as trade, i (i)}
-										<tr class="row-divider">
-											<td
-												style="padding:5px 8px;font-family:'JetBrains Mono',monospace;color:var(--text-muted);font-size:0.7rem;"
-												>{trade.time?.slice(0, 5) ?? '—'}{dayTz === 'utc' ? ' UTC' : ' LKR'}</td
-											>
-											<td style="padding:5px 8px;font-weight:600;color:var(--text-primary);"
-												>{trade.coin}</td
-											>
-											<td
-												style="padding:5px 8px;color:{trade.position === 'Long'
-													? 'var(--win)'
-													: trade.position === 'Short'
-														? 'var(--loss)'
-														: 'var(--text-muted)'};">{trade.position || '—'}</td
-											>
-											<td
-												style="padding:5px 8px;text-align:right;font-family:'JetBrains Mono',monospace;color:var(--text-muted);"
-												>{trade.entry_price != null ? trade.entry_price.toLocaleString() : '—'}</td
-											>
-											<td
-												style="padding:5px 8px;text-align:right;font-family:'JetBrains Mono',monospace;color:var(--text-muted);"
-												>{trade.exit_price != null ? trade.exit_price.toLocaleString() : '—'}</td
-											>
-											<td
-												style="padding:5px 8px;text-align:right;font-family:'JetBrains Mono',monospace;font-weight:600;color:{trade.pnl >=
-												0
-													? 'var(--win)'
-													: 'var(--loss)'};"
-											>
-												{trade.pnl >= 0 ? '+' : ''}{trade.pnl.toFixed(4)}
-											</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						{/key}
-					</div>
-				</div>
-			{/if}
-		</div>
-
-		<!-- Deposits & Withdrawals -->
-		<div
-			style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1rem;margin-bottom:1.5rem;"
-		>
-			<!-- Header -->
-			<div
-				style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.875rem;flex-wrap:wrap;gap:0.5rem;"
-			>
-				<div>
-					<div
-						style="font-family:'JetBrains Mono',monospace;font-size:0.875rem;font-weight:700;color:var(--text-primary);"
-					>
-						Deposits & Withdrawals
-					</div>
-					<div style="font-size:0.7rem;color:var(--text-muted);margin-top:1px;">
-						Monthly capital flow summary
-					</div>
-				</div>
-				{#if ledgerTotalPages > 1}
-					<div style="display:flex;align-items:center;gap:0.5rem;">
-						<button
-							type="button"
-							onclick={() => (ledgerPage = Math.max(0, ledgerPage - 1))}
-							disabled={ledgerPage === 0}
-							style="background:var(--bg);border:1px solid var(--border);color:var(--text-muted);border-radius:0.375rem;padding:3px 10px;font-size:0.75rem;cursor:pointer;opacity:{ledgerPage ===
-							0
-								? 0.4
-								: 1};">← Prev</button
+					</span>
+				</h2>
+				<div class="scroll-x">
+					<table>
+						<thead
+							><tr
+								><th>Time ({dayTz === 'utc' ? 'UTC' : 'LKR'})</th><th>Coin</th><th>Side</th><th
+									class="r">Entry</th
+								><th class="r">Exit</th><th class="r">PnL</th></tr
+							></thead
 						>
-						<span style="font-size:0.7rem;color:var(--text-muted);"
-							>{ledgerPage + 1} / {ledgerTotalPages}</span
-						>
-						<button
-							type="button"
-							onclick={() => (ledgerPage = Math.min(ledgerTotalPages - 1, ledgerPage + 1))}
-							disabled={ledgerPage === ledgerTotalPages - 1}
-							style="background:var(--bg);border:1px solid var(--border);color:var(--text-muted);border-radius:0.375rem;padding:3px 10px;font-size:0.75rem;cursor:pointer;opacity:{ledgerPage ===
-							ledgerTotalPages - 1
-								? 0.4
-								: 1};">Next →</button
-						>
-					</div>
-				{/if}
-			</div>
-
-			{#if monthlyLedger.length === 0}
-				<div style="text-align:center;padding:2rem;color:var(--text-muted);font-size:0.8rem;">
-					No ledger entries yet. <a
-						href="{resolve('/ledger')}?add"
-						style="color:var(--accent);text-decoration:none;">Add a deposit →</a
-					>
+						<tbody>
+							{#each selectedStat.trades as t, i (`${t.id}-${i}`)}
+								<tr>
+									<td class="mono muted">{t.time?.slice(0, 5) ?? '—'}</td>
+									<td>{t.coin.replace(/USDT$/, '')}</td>
+									<td class="side">{t.position || '—'}</td>
+									<td class="r mono num">{price(t.entry_price)}</td>
+									<td class="r mono num">{price(t.exit_price)}</td>
+									<td class="r mono num {pnlClass(t.pnl)}">{signed(t.pnl)}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
 				</div>
-			{:else}
-				<!-- All-time summary strip -->
-				<div
-					style="display:grid;grid-template-columns:repeat(4,1fr);gap:0.5rem;margin-bottom:1rem;"
-				>
-					{#each [{ label: 'Total Deposited', usd: ledgerAllTime.totalIn, lkr: ledgerAllTime.totalInLkr, color: 'var(--loss)' }, { label: 'Total Withdrawn', usd: ledgerAllTime.totalOut, lkr: ledgerAllTime.totalOutLkr, color: 'var(--win)' }, { label: 'Net Flow', usd: ledgerAllTime.totalIn - ledgerAllTime.totalOut, lkr: null, color: ledgerAllTime.totalIn - ledgerAllTime.totalOut >= 0 ? 'var(--win)' : 'var(--loss)' }, { label: 'Months', usd: null, lkr: null, months: ledgerAllTime.months, color: 'var(--text-primary)' }] as s (s.label)}
-						<div
-							style="background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;padding:0.625rem 0.75rem;"
-						>
-							<div
-								style="font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.25rem;"
-							>
-								{s.label}
-							</div>
-							{#if s.months != null}
-								<div
-									style="font-family:'JetBrains Mono',monospace;font-size:1.1rem;font-weight:700;color:{s.color};"
-								>
-									{s.months}
-								</div>
-							{:else}
-								<div
-									style="font-family:'JetBrains Mono',monospace;font-size:1rem;font-weight:700;color:{s.color};"
-								>
-									{(s.usd ?? 0) >= 0 && s.label === 'Net Flow' ? '+' : ''}{s.usd != null
-										? `$${s.usd.toFixed(2)}`
-										: '—'}
-								</div>
-								{#if s.lkr != null && s.lkr > 0}
-									<div style="font-size:0.65rem;color:var(--text-muted);margin-top:1px;">
-										{fmtLkr(s.lkr)}
-									</div>
-								{/if}
-							{/if}
-						</div>
-					{/each}
-				</div>
+			</section>
+		{/if}
 
-				<!-- Monthly cards — 6 per row -->
-				<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:0.5rem;">
-					{#each ledgerPageMonths as m (m.month)}
-						{@const isInflow = m.netUsd >= 0}
-						<div
-							style="background:var(--bg);border:1px solid var(--border);border-left:3px solid {isInflow
-								? 'var(--win)'
-								: 'var(--loss)'};border-radius:0.5rem;padding:0.625rem 0.75rem;display:flex;flex-direction:column;gap:0.3rem;"
-						>
-							<!-- Month label -->
-							<div
-								style="font-family:'JetBrains Mono',monospace;font-size:0.65rem;font-weight:700;color:var(--text-muted);letter-spacing:0.04em;margin-bottom:0.1rem;"
-							>
-								{fmtMonth(m.month)}
-							</div>
+		<ChartsRow
+			monthly={chartData.monthlyPnl}
+			coins={chartData.coinPnl}
+			wins={chartData.winCount}
+			losses={chartData.lossCount}
+			be={chartData.beCount}
+		/>
 
-							<!-- Deposit row -->
-							<div
-								style="display:flex;justify-content:space-between;align-items:baseline;gap:0.25rem;"
-							>
-								<span style="font-size:0.6rem;color:var(--text-muted);white-space:nowrap;"
-									>↓ Dep</span
-								>
-								<div style="text-align:right;">
-									<div
-										style="font-family:'JetBrains Mono',monospace;font-size:0.7rem;font-weight:600;color:var(--loss);"
-									>
-										${m.depositedUsd.toFixed(2)}
-									</div>
-									{#if m.depositedLkr > 0}
-										<div style="font-size:0.58rem;color:var(--text-muted);line-height:1.2;">
-											{fmtLkr(m.depositedLkr)}
-										</div>
-									{/if}
-								</div>
-							</div>
-
-							<!-- Withdraw row -->
-							<div
-								style="display:flex;justify-content:space-between;align-items:baseline;gap:0.25rem;"
-							>
-								<span style="font-size:0.6rem;color:var(--text-muted);white-space:nowrap;"
-									>↑ Wdr</span
-								>
-								<div style="text-align:right;">
-									<div
-										style="font-family:'JetBrains Mono',monospace;font-size:0.7rem;font-weight:600;color:{m.withdrawnUsd >
-										0
-											? 'var(--win)'
-											: 'var(--text-muted)'};"
-									>
-										${m.withdrawnUsd.toFixed(2)}
-									</div>
-									{#if m.withdrawnLkr > 0}
-										<div style="font-size:0.58rem;color:var(--text-muted);line-height:1.2;">
-											{fmtLkr(m.withdrawnLkr)}
-										</div>
-									{/if}
-								</div>
-							</div>
-
-							<!-- Divider + net row -->
-							<div
-								style="border-top:1px solid var(--border);padding-top:0.3rem;display:flex;justify-content:space-between;align-items:center;gap:0.25rem;"
-							>
-								<span
-									style="font-size:0.6rem;font-weight:600;color:{isInflow
-										? 'var(--win)'
-										: 'var(--loss)'};">{isInflow ? '▲ IN' : '▼ OUT'}</span
-								>
-								<div
-									style="font-family:'JetBrains Mono',monospace;font-size:0.75rem;font-weight:700;color:{isInflow
-										? 'var(--win)'
-										: 'var(--loss)'};text-align:right;"
-								>
-									{isInflow ? '+' : ''}{m.netUsd.toFixed(2)}
-								</div>
-							</div>
-						</div>
-					{/each}
-				</div>
-			{/if}
-		</div>
-
-		<!-- Recent activity -->
-		<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
-			<!-- Recent trades -->
-			<div class="card-flush">
-				<div
-					style="padding:0.875rem 1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;"
-				>
-					<span style="font-size:0.8rem;font-weight:600;color:var(--text-primary);"
-						>Recent Trades</span
-					>
-					<a
-						href={resolve('/trades')}
-						style="font-size:0.75rem;color:var(--accent);text-decoration:none;">View all →</a
-					>
-				</div>
-				{#if recentTrades.length === 0}
-					<div style="padding:1.5rem;text-align:center;color:var(--text-muted);font-size:0.875rem;">
-						No trades yet
-					</div>
-				{:else}
-					{#each recentTrades as trade (trade.id)}
-						<a
-							href={resolve('/(app)/trades/[id]', { id: trade.id })}
-							style="display:flex;align-items:center;justify-content:space-between;padding:0.75rem 1rem;border-bottom:1px solid var(--border);text-decoration:none;transition:background 0.1s;"
-							onmouseenter={(e) =>
-								((e.currentTarget as HTMLElement).style.background =
-									'color-mix(in srgb,var(--accent) 4%,transparent)')}
-							onmouseleave={(e) =>
-								((e.currentTarget as HTMLElement).style.background = 'transparent')}
-						>
-							<div style="display:flex;align-items:center;gap:0.625rem;">
-								<span style="font-weight:600;font-size:0.875rem;color:var(--text-primary);"
-									>{trade.coin}</span
-								>
-								<span
-									style="font-size:0.75rem;padding:0.1rem 0.375rem;border-radius:0.25rem;
-                  background:{trade.position === 'Long'
-										? 'color-mix(in srgb,var(--win) 12%,transparent)'
-										: 'color-mix(in srgb,var(--loss) 12%,transparent)'};
-                  color:{trade.position === 'Long' ? 'var(--win)' : 'var(--loss)'};font-weight:600;"
-								>
-									{trade.position}
-								</span>
-							</div>
-							<div style="display:flex;align-items:center;gap:0.75rem;">
-								<span
-									style="font-family:'JetBrains Mono',monospace;font-size:0.875rem;font-weight:600;color:{pnlColor(
-										trade.pnl
-									)};"
-								>
-									{formatCurrency(trade.pnl)}
-								</span>
-								<span class="muted-xs">{formatDate(trade.date)}</span>
-							</div>
-						</a>
-					{/each}
-				{/if}
-			</div>
-
-			<!-- Recent ledger -->
-			<div class="card-flush">
-				<div
-					style="padding:0.875rem 1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;"
-				>
-					<span style="font-size:0.8rem;font-weight:600;color:var(--text-primary);"
-						>Recent Ledger</span
-					>
-					<a
-						href={resolve('/ledger')}
-						style="font-size:0.75rem;color:var(--accent);text-decoration:none;">View all →</a
-					>
-				</div>
-				{#if recentLedger.length === 0}
-					<div style="padding:1.5rem;text-align:center;color:var(--text-muted);font-size:0.875rem;">
-						No entries yet
-					</div>
-				{:else}
-					{#each recentLedger as entry (entry.id)}
-						<div
-							style="display:flex;align-items:center;justify-content:space-between;padding:0.75rem 1rem;border-bottom:1px solid var(--border);"
-						>
-							<div style="display:flex;align-items:center;gap:0.625rem;">
-								<span
-									style="font-size:0.875rem;color:{entry.type === 'deposit'
-										? 'var(--win)'
-										: 'var(--loss)'};font-weight:600;"
-								>
-									{entry.type === 'deposit' ? '↓' : '↑'}
-									{entry.type === 'deposit' ? 'Deposit' : 'Withdrawal'}
-								</span>
-							</div>
-							<div style="display:flex;align-items:center;gap:0.75rem;">
-								<span
-									style="font-family:'JetBrains Mono',monospace;font-size:0.875rem;color:var(--text-primary);"
-								>
-									{entry.type === 'deposit'
-										? `$${(entry.usd_received ?? 0).toFixed(2)}`
-										: `$${(entry.usd_quantity ?? 0).toFixed(2)}`}
-								</span>
-								<span class="muted-xs">{formatDate(entry.date)}</span>
-							</div>
-						</div>
-					{/each}
-				{/if}
-			</div>
-		</div>
+		<DepositsWithdrawals months={data.monthlyLedger} />
 	{/if}
 </div>
+
+<style>
+	.dash {
+		padding: 28px 40px 96px;
+		width: 100%;
+		max-width: 1680px;
+		margin-inline: auto;
+	}
+	header {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 16px;
+		margin-bottom: 24px;
+		flex-wrap: wrap;
+	}
+	h1 {
+		font-size: 15px;
+		font-weight: 500;
+		color: var(--text-muted);
+	}
+	.tools {
+		display: flex;
+		gap: 10px;
+		align-items: center;
+	}
+	.view button {
+		padding: 5px 12px;
+	}
+
+	.equity {
+		padding: 4px 0 20px;
+		border-bottom: 1px solid var(--border);
+	}
+	.big {
+		font:
+			600 44px/1 'Geist Mono',
+			monospace;
+		letter-spacing: -0.03em;
+	}
+	.sub {
+		color: var(--text-muted);
+		font-size: 14px;
+		margin-top: 8px;
+	}
+
+	.strip {
+		grid-template-columns: repeat(7, 1fr);
+		border-bottom: 1px solid var(--border);
+	}
+
+	.cols {
+		display: grid;
+		grid-template-columns: 1.35fr 1fr;
+		gap: 36px;
+		margin-top: 28px;
+	}
+	.gap {
+		margin-top: 28px;
+	}
+	.side {
+		color: var(--text-muted);
+	}
+	.small {
+		font-size: 13px;
+	}
+	td a {
+		color: inherit;
+		text-decoration: none;
+	}
+	td a:hover {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+
+	.day {
+		margin-top: 28px;
+		border-top: 1px solid var(--border);
+		padding-top: 20px;
+	}
+	.day h2 b {
+		font-weight: 500;
+	}
+	.day h2 .ib {
+		display: inline-grid;
+		vertical-align: middle;
+	}
+
+	.empty-state {
+		border-top: 1px solid var(--border);
+		padding: 48px 0;
+		text-align: center;
+	}
+	.empty-state p {
+		color: var(--text-muted);
+		font-size: 14px;
+		margin: 8px 0 20px;
+	}
+	.empty-state .actions {
+		display: flex;
+		gap: 12px;
+		justify-content: center;
+	}
+	.empty-state a {
+		text-decoration: none;
+	}
+
+	/* Shared by the dashboard components */
+	.dash :global(h2) {
+		font-size: 14px;
+		font-weight: 600;
+		margin-bottom: 12px;
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 12px;
+	}
+	.dash :global(h2 > span) {
+		color: var(--text-muted);
+		font-weight: 400;
+	}
+	.dash :global(.win) {
+		color: var(--win);
+	}
+	.dash :global(.loss) {
+		color: var(--loss);
+	}
+	.dash :global(.muted) {
+		color: var(--text-muted);
+	}
+	.dash :global(.mono) {
+		font-family: 'Geist Mono', monospace;
+	}
+	.dash :global(.link) {
+		color: var(--text-muted);
+		font-weight: 400;
+		font-size: 14px;
+		text-decoration: none;
+	}
+	.dash :global(.link:hover) {
+		color: var(--text-primary);
+	}
+	.dash :global(table) {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 13px;
+	}
+	.dash :global(th) {
+		text-align: left;
+		font-weight: 500;
+		color: var(--text-muted);
+		font-size: 12px;
+		padding: 0 0 8px;
+	}
+	.dash :global(td) {
+		padding: 9px 0;
+		border-top: 1px solid var(--border);
+	}
+	.dash :global(td.r),
+	.dash :global(th.r) {
+		text-align: right;
+	}
+	.dash :global(.seg) {
+		display: flex;
+		gap: 2px;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		padding: 2px;
+	}
+	.dash :global(.seg button) {
+		border: 0;
+		background: none;
+		color: var(--text-muted);
+		font:
+			500 12px Geist,
+			sans-serif;
+		padding: 5px 10px;
+		border-radius: 6px;
+		cursor: pointer;
+	}
+	.dash :global(.seg button.cur) {
+		background: var(--border);
+		color: var(--text-primary);
+	}
+	.dash :global(.ib) {
+		border: 0;
+		background: none;
+		color: var(--text-muted);
+		width: 28px;
+		height: 28px;
+		border-radius: 6px;
+		display: grid;
+		place-items: center;
+		cursor: pointer;
+	}
+	.dash :global(.ib:hover) {
+		background: var(--surface);
+		color: var(--text-primary);
+	}
+	.dash :global(.ib:disabled) {
+		opacity: 0.35;
+		cursor: default;
+		background: none;
+	}
+	.dash :global(.ib svg) {
+		width: 14px;
+		height: 14px;
+	}
+	.dash :global(.strip) {
+		display: grid;
+	}
+	.dash :global(.strip > div) {
+		padding: 16px 0;
+	}
+	.dash :global(.strip > div + div) {
+		padding-left: 20px;
+		border-left: 1px solid var(--border);
+	}
+	.dash :global(.strip dt) {
+		font-size: 12px;
+		color: var(--text-muted);
+		margin-bottom: 4px;
+	}
+	.dash :global(.strip dd) {
+		font:
+			500 18px 'Geist Mono',
+			monospace;
+	}
+	.dash :global(.strip dd small) {
+		display: block;
+		font:
+			400 12px Geist,
+			sans-serif;
+		color: var(--text-muted);
+		margin-top: 3px;
+	}
+
+	@media (max-width: 900px) {
+		.dash {
+			padding: 20px 16px 96px;
+		}
+		.cols {
+			grid-template-columns: 1fr;
+		}
+		.big {
+			font-size: 36px;
+		}
+		.view button {
+			padding: 9px 12px;
+		}
+		.dash :global(.seg button) {
+			padding: 9px 12px;
+		}
+		.dash :global(.ib) {
+			width: 40px;
+			height: 40px;
+		}
+		.dash :global(.strip) {
+			grid-template-columns: repeat(2, 1fr);
+		}
+		.dash :global(.strip > div:nth-child(odd)) {
+			padding-left: 0;
+			border-left: 0;
+		}
+		.dash :global(.strip > div:not(:last-child)) {
+			border-bottom: 1px solid var(--border);
+		}
+	}
+</style>

@@ -80,8 +80,8 @@
 
 <div class="page">
 	<div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.5rem;">
-		<a href={resolve('/ledger')} class="link-muted">← Ledger</a>
-		<h1 class="stat-value">Import C2C Orders</h1>
+		<a href="/ledger" class="link-muted">← Ledger</a>
+		<h1 class="page-title">Import C2C Orders</h1>
 	</div>
 
 	<div
@@ -99,7 +99,7 @@
 						? 'color-mix(in srgb,var(--accent) 20%,transparent)'
 						: 'transparent'};
         color:{step === (s as number)
-					? '#fff'
+					? 'var(--on-accent)'
 					: step > (s as number)
 						? 'var(--accent)'
 						: 'var(--text-muted)'};"
@@ -136,7 +136,6 @@
 				if (f) handleFile(f);
 			}}
 		>
-			<div style="font-size:2.5rem;margin-bottom:1rem;">📂</div>
 			<p style="color:var(--text-primary);font-weight:600;margin-bottom:0.5rem;">
 				Drop your Binance C2C Order History CSV here
 			</p>
@@ -155,7 +154,7 @@
 			/>
 			<label
 				for="c2c-input"
-				style="padding:0.625rem 1.5rem;background:var(--accent);color:#fff;border-radius:0.5rem;font-size:0.875rem;font-weight:500;cursor:pointer;"
+				style="padding:0.625rem 1.5rem;background:var(--accent);color:var(--on-accent);border-radius:0.5rem;font-size:0.875rem;font-weight:500;cursor:pointer;"
 				>Browse Files</label
 			>
 		</div>
@@ -166,19 +165,19 @@
 			<span style="font-size:0.875rem;color:var(--text-primary);font-weight:600;">{fileName}</span>
 		</div>
 
-		<div
-			style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;overflow:hidden;margin-bottom:1rem;"
-		>
-			<div style="overflow-x:auto;max-height:400px;overflow-y:auto;">
+		<div class="card-flush" style="margin-bottom:1rem;">
+			<div class="scroll-x" style="max-height:400px;overflow-y:auto;">
 				<table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
 					<thead style="position:sticky;top:0;background:var(--bg);">
 						<tr class="row-divider">
 							<th
-								style="padding:0.5rem 0.75rem;text-align:left;font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;width:40px;"
+								class="td"
+								style="text-align:left;font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;width:40px;"
 							></th>
 							{#each ['Date', 'Type', 'LKR Sent', 'Rate', 'USDT', 'Counterparty'] as col (col)}
 								<th
-									style="padding:0.5rem 0.75rem;text-align:left;font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
+									class="td"
+									style="text-align:left;font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
 									>{col}</th
 								>
 							{/each}
@@ -194,10 +193,7 @@
 										onchange={() => toggleSelect(i)}
 									/>
 								</td>
-								<td
-									style="padding:0.5rem 0.75rem;font-family:'JetBrains Mono',monospace;color:var(--text-muted);"
-									>{entry.date}</td
-								>
+								<td class="td-mono" style="color:var(--text-muted);">{entry.date}</td>
 								<td class="td">
 									<span
 										style="color:{entry.type === 'deposit'
@@ -208,12 +204,10 @@
 								</td>
 								<td class="td-mono">{entry.fiat_sent?.toFixed(2) ?? '—'}</td>
 								<td class="td-mono">{entry.usd_rate?.toFixed(2) ?? '—'}</td>
-								<td
-									style="padding:0.5rem 0.75rem;font-family:'JetBrains Mono',monospace;font-weight:600;color:var(--accent);"
-								>
+								<td class="td-mono" style="font-weight:600;color:var(--accent);">
 									${(entry.usd_received ?? entry.usd_quantity ?? 0).toFixed(2)}
 								</td>
-								<td style="padding:0.5rem 0.75rem;color:var(--text-muted);font-size:0.75rem;"
+								<td class="td" style="color:var(--text-muted);font-size:0.75rem;"
 									>{entry.counterparty ?? '—'}</td
 								>
 							</tr>
@@ -227,7 +221,7 @@
 			<button
 				onclick={confirmImport}
 				disabled={importing || selectedEntries.length === 0}
-				style="padding:0.625rem 1.5rem;background:var(--accent);color:#fff;border:none;border-radius:0.5rem;font-weight:600;font-size:0.875rem;cursor:pointer;opacity:{importing ||
+				style="padding:0.625rem 1.5rem;background:var(--accent);color:var(--on-accent);border:none;border-radius:0.5rem;font-weight:600;font-size:0.875rem;cursor:pointer;opacity:{importing ||
 				selectedEntries.length === 0
 					? 0.5
 					: 1};"
@@ -243,12 +237,10 @@
 			>
 		</div>
 	{:else}
-		<div
-			style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:3rem;text-align:center;"
-		>
-			<div style="font-size:2.5rem;margin-bottom:1rem;">✅</div>
+		<div class="empty-state">
 			<h2
-				style="font-family:'JetBrains Mono',monospace;font-size:1.1rem;color:var(--text-primary);margin-bottom:0.5rem;"
+				class="tabular-nums"
+				style="font-size:1.1rem;color:var(--text-primary);margin-bottom:0.5rem;"
 			>
 				Import Complete
 			</h2>
@@ -257,8 +249,8 @@
 			</p>
 			<div style="display:flex;gap:0.75rem;justify-content:center;margin-top:1.5rem;">
 				<a
-					href={resolve('/ledger')}
-					style="padding:0.625rem 1.5rem;background:var(--accent);color:#fff;border-radius:0.5rem;text-decoration:none;font-size:0.875rem;font-weight:500;"
+					href="/ledger"
+					style="padding:0.625rem 1.5rem;background:var(--accent);color:var(--on-accent);border-radius:0.5rem;text-decoration:none;font-size:0.875rem;font-weight:500;"
 					>View Ledger</a
 				>
 				<button

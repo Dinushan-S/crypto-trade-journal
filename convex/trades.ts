@@ -1,9 +1,9 @@
-import { v } from 'convex/values';
-import { mutation, query } from './_generated/server';
+import { v, type Infer } from 'convex/values';
+import { internalMutation, mutation, query, type MutationCtx } from './_generated/server';
 import { paginationOptsValidator } from 'convex/server';
 import { getAuthUserId } from '@convex-dev/auth/server';
 import { syncTradeLiquidation } from './lib/tradeLiquidation';
-import { validateReimportTotals } from './lib/tradeImport';
+import { derivedEntryPrice, validateReimportTotals } from './lib/tradeImport';
 import {
 	closeTime,
 	groupCloses,
@@ -12,6 +12,196 @@ import {
 	tradeOutcome
 } from './lib/tradeGroup';
 import type { Doc } from './_generated/dataModel';
+import { internal } from './_generated/api';
+import { tradeTransactionCosts } from './lib/tradeTransactions';
+import { transactionValidator } from './schema';
+import { isJournalCurrency } from './lib/binanceRecords';
+
+export const importTransactions = mutation({
+	args: { transactions: v.array(transactionValidator) },
+	handler: async (ctx, { transactions }) => {
+		const userId = await getAuthUserId(ctx);
+		if (!userId) throw new Error('Unauthenticated');
+		return saveTransactions(ctx, userId, transactions);
+	}
+});
+
+export async function saveTransactions(
+	ctx: MutationCtx,
+	userId: string,
+	transactions: Infer<typeof transactionValidator>[],
+	fromApi = false
+) {
+	if (!transactions.length || transactions.length > 1000)
+		throw new Error('Import between 1 and 1,000 transactions at a time.');
+	let inserted = 0;
+	let skipped = 0;
+	let changed = false;
+	for (const row of transactions) {
+		if (
+			!Number.isFinite(row.amount) ||
+			!(fromApi ? /^[A-Z0-9]{1,20}$/.test(row.asset) : isJournalCurrency(row.asset)) ||
+			!/^\d+$/.test(row.transaction_id) ||
+			!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(row.time) ||
+			!Number.isFinite(Date.parse(row.time_utc))
+		)
+			throw new Error('Invalid transaction.');
+		const local = Date.parse(row.time.replace(' ', 'T') + 'Z');
+		const utc = Date.parse(row.time_utc);
+		const offset = (local - utc) / 60000;
+		if (
+			!Number.isFinite(local) ||
+			new Date(local).toISOString().slice(0, 19).replace('T', ' ') !== row.time ||
+			new Date(utc).toISOString() !== row.time_utc ||
+			!Number.isInteger(offset) ||
+			offset < -720 ||
+			offset > 840
+		)
+			throw new Error('Invalid transaction timestamp.');
+		if (
+			row.order_id &&
+			(!row.symbol ||
+				!row.order_id.startsWith(row.symbol + '::') ||
+				!/^\d+$/.test(row.order_id.slice(row.symbol.length + 2)))
+		)
+			throw new Error('Invalid order ID.');
+		const existing = await ctx.db
+			.query('futures_transactions')
+			.withIndex('by_userId_and_transaction_id_and_type_and_asset', (q) =>
+				q
+					.eq('userId', userId)
+					.eq('transaction_id', row.transaction_id)
+					.eq('type', row.type)
+					.eq('asset', row.asset)
+			)
+			.unique();
+		if (existing) {
+			const differentTime =
+				existing.binance_api || fromApi
+					? existing.time_utc.slice(0, 19) !== row.time_utc.slice(0, 19)
+					: existing.time !== row.time || existing.time_utc !== row.time_utc;
+			if (
+				differentTime ||
+				existing.amount !== row.amount ||
+				existing.symbol !== row.symbol ||
+				(existing.order_id && row.order_id && existing.order_id !== row.order_id)
+			)
+				throw new Error(
+					'A saved transaction differs from the import. Check the export timezone and contents.'
+				);
+			if (fromApi && !existing.binance_api) await ctx.db.patch(existing._id, { binance_api: true });
+			skipped++;
+		} else {
+			await ctx.db.insert('futures_transactions', {
+				userId,
+				...row,
+				...(fromApi ? { binance_api: true } : {})
+			});
+			inserted++;
+			changed = true;
+		}
+		if (existing && !existing.order_id && row.order_id) {
+			await ctx.db.patch(existing._id, { order_id: row.order_id });
+			changed = true;
+		}
+		if (
+			(!existing || (!existing.order_id && row.order_id)) &&
+			row.order_id &&
+			isJournalCurrency(row.asset) &&
+			(row.type === 'COMMISSION' || row.type === 'INSURANCE_CLEAR')
+		) {
+			const totals = await ctx.db
+				.query('transaction_order_totals')
+				.withIndex('by_userId_and_order_id', (q) =>
+					q.eq('userId', userId).eq('order_id', row.order_id!)
+				)
+				.unique();
+			const commission = (totals?.commission ?? 0) + (row.type === 'COMMISSION' ? row.amount : 0);
+			const clearance =
+				(totals?.clearance ?? 0) + (row.type === 'INSURANCE_CLEAR' ? row.amount : 0);
+			if (totals) await ctx.db.patch(totals._id, { commission, clearance });
+			else
+				await ctx.db.insert('transaction_order_totals', {
+					userId,
+					order_id: row.order_id,
+					commission,
+					clearance
+				});
+		}
+	}
+	if (changed) {
+		const revision = await ctx.db
+			.query('transaction_revisions')
+			.withIndex('by_userId', (q) => q.eq('userId', userId))
+			.unique();
+		if (revision) await ctx.db.patch(revision._id, { revision: revision.revision + 1 });
+		else await ctx.db.insert('transaction_revisions', { userId, revision: 1 });
+	}
+	return { inserted, skipped };
+}
+
+export const getTransactionSummary = query({
+	args: {
+		dateFrom: v.optional(v.string()),
+		dateTo: v.optional(v.string()),
+		paginationOpts: paginationOptsValidator
+	},
+	handler: async (ctx, { dateFrom, dateTo, paginationOpts }) => {
+		const userId = await getAuthUserId(ctx);
+		if (!userId) return null;
+		const revision = await ctx.db
+			.query('transaction_revisions')
+			.withIndex('by_userId', (q) => q.eq('userId', userId))
+			.unique();
+		const all = ctx.db
+			.query('futures_transactions')
+			.withIndex('by_userId_and_time_utc', (q) => q.eq('userId', userId));
+		const first = await all.first();
+		if (!first) return null;
+		const last = await ctx.db
+			.query('futures_transactions')
+			.withIndex('by_userId_and_time_utc', (q) => q.eq('userId', userId))
+			.order('desc')
+			.first();
+		const page = await ctx.db
+			.query('futures_transactions')
+			.withIndex('by_userId_and_time_utc', (q) => {
+				const range = q.eq('userId', userId);
+				if (dateFrom && dateTo)
+					return range.gte('time_utc', dateFrom).lt('time_utc', dateTo + '\uffff');
+				if (dateFrom) return range.gte('time_utc', dateFrom);
+				if (dateTo) return range.lt('time_utc', dateTo + '\uffff');
+				return range;
+			})
+			.paginate(paginationOpts);
+		const rows = page.page;
+		const sum = (type: string) =>
+			rows
+				.filter((t) => t.type === type && isJournalCurrency(t.asset))
+				.reduce((s, t) => s + t.amount, 0);
+		const realized = sum('REALIZED_PNL'),
+			commission = sum('COMMISSION'),
+			funding = sum('FUNDING_FEE'),
+			clearance = sum('INSURANCE_CLEAR');
+		const unconverted = rows.filter(
+			(t) => t.type !== 'TRANSFER' && !isJournalCurrency(t.asset)
+		).length;
+		return {
+			count: rows.length,
+			unconverted,
+			realized,
+			commission,
+			funding,
+			clearance,
+			net: realized + commission + funding + clearance,
+			from: first.time_utc.slice(0, 10),
+			to: last!.time_utc.slice(0, 10),
+			revision: revision?.revision ?? 0,
+			isDone: page.isDone,
+			continueCursor: page.continueCursor
+		};
+	}
+});
 
 function validateTrade(values: Record<string, unknown>) {
 	for (const [field, value] of Object.entries(values)) {
@@ -48,8 +238,16 @@ export const getTrades = query({
 		return await Promise.all(
 			trades
 				.filter((t) => !t.parent_trade_id && t.source !== 'combined_notes')
-				.map(async (trade) => {
-					if (trade.is_group) return trade;
+				.map(async (saved) => {
+					const trade = await tradeTransactionCosts(ctx, saved);
+					if (trade.is_group) {
+						const closes = await Promise.all(
+							(await groupCloses(ctx, trade)).map((c) => tradeTransactionCosts(ctx, c))
+						);
+						const { partial_closes: _closes, ...summary } = summarizeGroup(trade, closes);
+						void _closes;
+						return summary;
+					}
 					if (trade.liquidated !== undefined) return trade;
 					const link = await ctx.db
 						.query('liquidation_trades')
@@ -69,8 +267,13 @@ export const getTradeById = query({
 		const trade = await ctx.db.get(args.id);
 		if (!trade || trade.userId !== userId) return null;
 		return trade.is_group
-			? summarizeGroup(trade, await groupCloses(ctx, trade))
-			: { ...trade, time_closed: closeTime(trade) };
+			? summarizeGroup(
+					trade,
+					await Promise.all(
+						(await groupCloses(ctx, trade)).map((c) => tradeTransactionCosts(ctx, c))
+					)
+				)
+			: { ...(await tradeTransactionCosts(ctx, trade)), time_closed: closeTime(trade) };
 	}
 });
 
@@ -254,6 +457,9 @@ export const updateTrade = mutation({
 		if ('pnl' in fields) {
 			Object.assign(updates, tradeOutcome(typeof fields.pnl === 'number' ? fields.pnl : undefined));
 		}
+		if (fields.liquidated !== undefined && fields.liquidated !== existing.liquidated) {
+			updates.liquidation_override = fields.liquidated;
+		}
 		await ctx.db.patch(id, { ...updates, updated_at: new Date().toISOString() });
 		if (fields.liquidated !== undefined || existing.liquidated) {
 			await syncTradeLiquidation(ctx, id, fields.liquidated ?? existing.liquidated ?? false);
@@ -276,137 +482,192 @@ export const deleteTrade = mutation({
 	}
 });
 
+export const tradeImportValidator = v.object({
+	date: v.string(),
+	time: v.optional(v.string()),
+	day: v.optional(v.string()),
+	coin: v.string(),
+	position: v.string(),
+	entry_price: v.optional(v.number()),
+	exit_price: v.optional(v.number()),
+	stop_loss: v.optional(v.number()),
+	quantity: v.optional(v.number()),
+	leverage: v.optional(v.string()),
+	strategy: v.optional(v.string()),
+	timeframes: v.optional(v.array(v.string())),
+	confidence: v.optional(v.number()),
+	risk_pct: v.optional(v.number()),
+	range_pct: v.optional(v.number()),
+	limit_type: v.optional(v.string()),
+	pnl: v.optional(v.number()),
+	fee: v.optional(v.number()),
+	win: v.optional(v.boolean()),
+	loss: v.optional(v.boolean()),
+	be: v.optional(v.boolean()),
+	date_closed: v.optional(v.string()),
+	time_closed: v.optional(v.string()),
+	closed_reason: v.optional(v.string()),
+	duration: v.optional(v.string()),
+	reason: v.optional(v.string()),
+	pre_notes: v.optional(v.string()),
+	post_notes: v.optional(v.string()),
+	order_id: v.optional(v.string()),
+	fills: v.optional(v.number()),
+	source: v.optional(v.string()),
+	liquidated: v.optional(v.boolean())
+});
+
 export const batchCreateTrades = mutation({
 	args: {
-		trades: v.array(
-			v.object({
-				date: v.string(),
-				time: v.optional(v.string()),
-				day: v.optional(v.string()),
-				coin: v.string(),
-				position: v.string(),
-				entry_price: v.optional(v.number()),
-				exit_price: v.optional(v.number()),
-				stop_loss: v.optional(v.number()),
-				quantity: v.optional(v.number()),
-				leverage: v.optional(v.string()),
-				strategy: v.optional(v.string()),
-				timeframes: v.optional(v.array(v.string())),
-				confidence: v.optional(v.number()),
-				risk_pct: v.optional(v.number()),
-				range_pct: v.optional(v.number()),
-				limit_type: v.optional(v.string()),
-				pnl: v.optional(v.number()),
-				fee: v.optional(v.number()),
-				win: v.optional(v.boolean()),
-				loss: v.optional(v.boolean()),
-				be: v.optional(v.boolean()),
-				date_closed: v.optional(v.string()),
-				time_closed: v.optional(v.string()),
-				closed_reason: v.optional(v.string()),
-				duration: v.optional(v.string()),
-				reason: v.optional(v.string()),
-				pre_notes: v.optional(v.string()),
-				post_notes: v.optional(v.string()),
-				order_id: v.optional(v.string()),
-				fills: v.optional(v.number()),
-				source: v.optional(v.string()),
-				liquidated: v.optional(v.boolean())
-			})
-		)
+		trades: v.array(tradeImportValidator)
 	},
 	handler: async (ctx, args) => {
 		const userId = await getAuthUserId(ctx);
 		if (!userId) throw new Error('Unauthenticated');
-		let inserted = 0;
-		let updated = 0;
-		let skipped = 0;
-		for (const trade of args.trades) {
-			validateTrade(trade);
-			if (trade.order_id) {
-				const existing = await ctx.db
-					.query('trades')
-					.withIndex('by_userId_and_order_id', (q) =>
-						q.eq('userId', userId).eq('order_id', trade.order_id)
-					)
-					.first();
-				if (existing) {
-					// CSV owns exchange fields; journal notes, strategy and entry details stay untouched.
-					const fields = Object.fromEntries(
-						Object.entries({
-							...(existing.parent_trade_id ? {} : { date: trade.date, time: trade.time }),
-							date_closed: trade.date_closed,
-							time_closed: trade.time_closed,
-							coin: trade.coin,
-							position: trade.position,
-							exit_price: trade.exit_price,
-							quantity: trade.quantity,
-							pnl: trade.pnl,
-							fee: trade.fee,
-							win: trade.win,
-							loss: trade.loss,
-							be: trade.be,
-							...(trade.pnl !== undefined ? tradeOutcome(trade.pnl) : {}),
-							liquidated: trade.liquidated
-						}).filter(([, value]) => value !== undefined)
-					);
-					if (existing.parent_trade_id) {
-						const parent = await ctx.db.get(existing.parent_trade_id);
-						if (!parent || trade.coin !== parent.coin || trade.position !== parent.position)
-							throw new Error('Imported close does not match its combined trade.');
-						if (trade.date_closed && trade.date_closed < parent.date)
-							throw new Error(
-								'Imported closing date cannot be earlier than the combined entry date.'
-							);
-						const qty = trade.quantity ?? existing.quantity;
-						if (!(typeof qty === 'number' && qty > 0))
-							throw new Error('Close quantity must be positive.');
-						const others = (await groupCloses(ctx, parent))
-							.filter((c) => c._id !== existing._id)
-							.reduce((s, c) => s + c.quantity!, 0);
-						if (
-							others + qty >
-							parent.original_quantity! + Math.max(1e-10, parent.original_quantity! * 1e-9)
-						)
-							throw new Error(
-								'Increase the combined trade original quantity before importing this close.'
-							);
-					}
-					validateReimportTotals(existing, trade);
-					if (
-						Object.entries(fields).every(
-							([key, value]) => existing[key as keyof typeof existing] === value
-						)
-					) {
-						skipped++;
-						continue;
-					}
-					await ctx.db.patch(existing._id, { ...fields, updated_at: new Date().toISOString() });
-					if (trade.liquidated !== undefined || existing.liquidated) {
-						await syncTradeLiquidation(
-							ctx,
-							existing._id,
-							trade.liquidated ?? existing.liquidated ?? false
+		return saveImportedTrades(ctx, userId, args.trades);
+	}
+});
+
+// Only Binance futures PnL is gross of fees, which derivedEntryPrice needs.
+const importedEntryPrice = (trade: Infer<typeof tradeImportValidator>) =>
+	trade.entry_price ?? (trade.source === 'futures_import' ? derivedEntryPrice(trade) : undefined);
+
+export async function saveImportedTrades(
+	ctx: MutationCtx,
+	userId: string,
+	trades: Infer<typeof tradeImportValidator>[],
+	fromApi = false
+) {
+	let inserted = 0;
+	let updated = 0;
+	let skipped = 0;
+	for (const trade of trades) {
+		validateTrade(trade);
+		if (trade.order_id) {
+			const existing = await ctx.db
+				.query('trades')
+				.withIndex('by_userId_and_order_id', (q) =>
+					q.eq('userId', userId).eq('order_id', trade.order_id)
+				)
+				.first();
+			if (existing) {
+				const exchangeManaged = fromApi && existing.binance_api;
+				const laterSnapshot = exchangeManaged && (trade.fills ?? 0) > (existing.fills ?? 0);
+				// Keep CSV timestamps and all journal fields when matching an exchange order.
+				const useImportedTime = fromApi ? exchangeManaged : !existing.binance_api;
+				const liquidated =
+					fromApi && existing.liquidation_override !== undefined ? undefined : trade.liquidated;
+				// API trades carry the close as their entry time; keep an entry time already moved off it (positionTimes.apply or an edit).
+				const keepEntryTime =
+					fromApi &&
+					(existing.date !== existing.date_closed || existing.time !== existing.time_closed);
+				const fields = Object.fromEntries(
+					Object.entries({
+						...(useImportedTime && !existing.parent_trade_id && !keepEntryTime
+							? { date: trade.date, time: trade.time }
+							: {}),
+						...(useImportedTime
+							? { date_closed: trade.date_closed, time_closed: trade.time_closed }
+							: {}),
+						...(laterSnapshot ? { fills: trade.fills } : {}),
+						...(existing.entry_price === undefined
+							? { entry_price: importedEntryPrice(trade) }
+							: {}),
+						...(existing.duration === undefined ? { duration: trade.duration } : {}),
+						coin: trade.coin,
+						position: trade.position,
+						exit_price: trade.exit_price,
+						quantity: trade.quantity,
+						pnl: trade.pnl,
+						fee: trade.fee,
+						win: trade.win,
+						loss: trade.loss,
+						be: trade.be,
+						...(trade.pnl !== undefined ? tradeOutcome(trade.pnl) : {}),
+						liquidated
+					}).filter(([, value]) => value !== undefined)
+				);
+				if (existing.parent_trade_id) {
+					const parent = await ctx.db.get(existing.parent_trade_id);
+					if (!parent || trade.coin !== parent.coin || trade.position !== parent.position)
+						throw new Error('Imported close does not match its combined trade.');
+					if (useImportedTime && trade.date_closed && trade.date_closed < parent.date)
+						throw new Error(
+							'Imported closing date cannot be earlier than the combined entry date.'
 						);
-					}
-					updated++;
-					await refreshTradeGroup(ctx, existing._id);
+					const qty = trade.quantity ?? existing.quantity;
+					if (!(typeof qty === 'number' && qty > 0))
+						throw new Error('Close quantity must be positive.');
+					const others = (await groupCloses(ctx, parent))
+						.filter((c) => c._id !== existing._id)
+						.reduce((s, c) => s + c.quantity!, 0);
+					if (
+						others + qty >
+						parent.original_quantity! + Math.max(1e-10, parent.original_quantity! * 1e-9)
+					)
+						throw new Error(
+							'Increase the combined trade original quantity before importing this close.'
+						);
+				}
+				if (!laterSnapshot) validateReimportTotals(existing, trade);
+				if (
+					Object.entries(fields).every(
+						([key, value]) => existing[key as keyof typeof existing] === value
+					)
+				) {
+					skipped++;
 					continue;
 				}
+				await ctx.db.patch(existing._id, { ...fields, updated_at: new Date().toISOString() });
+				if (liquidated !== undefined || existing.liquidated) {
+					await syncTradeLiquidation(ctx, existing._id, liquidated ?? existing.liquidated ?? false);
+				}
+				updated++;
+				await refreshTradeGroup(ctx, existing._id);
+				continue;
 			}
-			const id = await ctx.db.insert('trades', {
-				...trade,
-				...tradeOutcome(trade.pnl),
-				time_closed:
-					trade.time_closed ?? (trade.source === 'futures_import' ? trade.time : undefined),
-				liquidated: trade.liquidated ?? false,
-				userId,
-				created_at: new Date().toISOString()
-			});
-			if (trade.liquidated) await syncTradeLiquidation(ctx, id, true);
-			inserted++;
 		}
-		return { inserted, updated, skipped };
+		const id = await ctx.db.insert('trades', {
+			...trade,
+			...(importedEntryPrice(trade) !== undefined
+				? { entry_price: importedEntryPrice(trade) }
+				: {}),
+			...(fromApi ? { binance_api: true } : {}),
+			...tradeOutcome(trade.pnl),
+			time_closed:
+				trade.time_closed ?? (trade.source === 'futures_import' ? trade.time : undefined),
+			liquidated: trade.liquidated ?? false,
+			userId,
+			created_at: new Date().toISOString()
+		});
+		if (trade.liquidated) await syncTradeLiquidation(ctx, id, true);
+		inserted++;
+	}
+	return { inserted, updated, skipped };
+}
+
+// Fills entry_price on older imported trades. Run: npx convex run trades:backfillEntryPrices '{"userId":"..."}'
+export const backfillEntryPrices = internalMutation({
+	args: { userId: v.string(), cursor: v.optional(v.union(v.string(), v.null())) },
+	handler: async (ctx, { userId, cursor }) => {
+		const page = await ctx.db
+			.query('trades')
+			.withIndex('by_user', (q) => q.eq('userId', userId))
+			.paginate({ numItems: 200, cursor: cursor ?? null });
+		let filled = 0;
+		for (const t of page.page) {
+			if (t.entry_price !== undefined || t.is_group || t.source !== 'futures_import') continue;
+			const entry_price = derivedEntryPrice(t);
+			if (entry_price === undefined) continue;
+			await ctx.db.patch(t._id, { entry_price });
+			filled++;
+		}
+		if (!page.isDone)
+			await ctx.scheduler.runAfter(0, internal.trades.backfillEntryPrices, {
+				userId,
+				cursor: page.continueCursor
+			});
+		return filled;
 	}
 });
 

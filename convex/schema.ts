@@ -1,9 +1,97 @@
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
+import { binanceFill, binanceForceOrder, spotFill } from './lib/binanceRecords';
 import { authTables } from '@convex-dev/auth/server';
+
+export const transactionValidator = v.object({
+	transaction_id: v.string(),
+	type: v.union(
+		v.literal('REALIZED_PNL'),
+		v.literal('COMMISSION'),
+		v.literal('FUNDING_FEE'),
+		v.literal('INSURANCE_CLEAR'),
+		v.literal('TRANSFER')
+	),
+	asset: v.string(),
+	symbol: v.string(),
+	order_id: v.optional(v.string()),
+	amount: v.number(),
+	time: v.string(),
+	time_utc: v.string()
+});
 
 export default defineSchema({
 	...authTables,
+
+	futures_transactions: defineTable(
+		transactionValidator.extend({ userId: v.string(), binance_api: v.optional(v.boolean()) })
+	)
+		.index('by_userId', ['userId'])
+		.index('by_userId_and_time_utc', ['userId', 'time_utc'])
+		.index('by_userId_and_transaction_id_and_type_and_asset', [
+			'userId',
+			'transaction_id',
+			'type',
+			'asset'
+		]),
+
+	binance_sync: defineTable({
+		userId: v.string(),
+		generation: v.number(),
+		cursor: v.number(),
+		target: v.number(),
+		leaseUntil: v.number(),
+		lastSuccessAt: v.optional(v.number()),
+		error: v.optional(v.string())
+	}).index('by_userId', ['userId']),
+
+	binance_p2p_sync: defineTable({
+		userId: v.string(),
+		leaseUntil: v.number(),
+		lastSuccessAt: v.optional(v.number()),
+		error: v.optional(v.string())
+	}).index('by_userId', ['userId']),
+
+	binance_spot_sync: defineTable({
+		userId: v.string(),
+		leaseUntil: v.number(),
+		lastSuccessAt: v.optional(v.number()),
+		lastFullScanAt: v.optional(v.number()),
+		error: v.optional(v.string())
+	}).index('by_userId', ['userId']),
+
+	binance_spot_pairs: defineTable({
+		userId: v.string(),
+		symbol: v.string(),
+		nextFromId: v.number()
+	}).index('by_userId_and_symbol', ['userId', 'symbol']),
+
+	binance_spot_fills: defineTable(spotFill.extend({ userId: v.string() })).index(
+		'by_userId_and_symbol_and_fillId',
+		['userId', 'symbol', 'fillId']
+	),
+
+	binance_fills: defineTable(binanceFill.extend({ userId: v.string() })).index(
+		'by_userId_and_symbol_and_fillId',
+		['userId', 'symbol', 'fillId']
+	),
+
+	binance_force_orders: defineTable(binanceForceOrder.extend({ userId: v.string() })).index(
+		'by_userId_and_symbol_and_orderId',
+		['userId', 'symbol', 'orderId']
+	),
+
+	transaction_order_totals: defineTable({
+		userId: v.string(),
+		order_id: v.string(),
+		commission: v.number(),
+		clearance: v.number()
+	}).index('by_userId_and_order_id', ['userId', 'order_id']),
+
+	transaction_revisions: defineTable({ userId: v.string(), revision: v.number() }).index(
+		'by_userId',
+		['userId']
+	),
 
 	trades: defineTable({
 		userId: v.string(),
@@ -49,6 +137,8 @@ export default defineSchema({
 		post_notes: v.optional(v.string()),
 		order_id: v.optional(v.string()),
 		fills: v.optional(v.number()),
+		binance_api: v.optional(v.boolean()),
+		liquidation_override: v.optional(v.boolean()),
 		source: v.optional(v.string()),
 		created_at: v.optional(v.string()),
 		updated_at: v.optional(v.string())

@@ -15,11 +15,13 @@
 		/* These compiler options are required by Convex */
 		"target": "ESNext",
 		"lib": ["ES2023", "dom"],
+		"types": ["node"],
 		"forceConsistentCasingInFileNames": true,
 		"module": "ESNext",
 		"isolatedModules": true,
 		"noEmit": true
 	},
 	"include": ["./**/*"],
-	"exclude": ["./_generated"]
+	// Tests can import SvelteKit routes that require the frontend TypeScript configuration.
+	"exclude": ["./_generated", "./**/*.test.ts"]
 }

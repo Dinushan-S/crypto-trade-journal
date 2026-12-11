@@ -2,9 +2,6 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import type { PageServerLoad, Actions } from './$types';
 import { api } from '../../../../../convex/_generated/api';
 import type { Id } from '../../../../../convex/_generated/dataModel';
-import type { FunctionArgs } from 'convex/server';
-
-type TradeUpdates = Omit<FunctionArgs<typeof api.trades.updateTrade>, 'id'>;
 
 export const load: PageServerLoad = async ({ locals: { convex }, params }) => {
 	const trade = await convex
@@ -14,7 +11,8 @@ export const load: PageServerLoad = async ({ locals: { convex }, params }) => {
 	const liquidationId = await convex.query(api.liquidations.getLiquidationForTrade, {
 		tradeId: trade._id
 	});
-	return { trade: { ...trade, id: trade._id }, liquidationId };
+	const lkr = await convex.query(api.ledger.getLkrRate, {}).catch(() => null);
+	return { lkr, trade: { ...trade, id: trade._id }, liquidationId };
 };
 
 export const actions: Actions = {
@@ -28,7 +26,7 @@ export const actions: Actions = {
 	},
 	update: async ({ locals: { convex }, params, request }) => {
 		const form = await request.formData();
-		const updates: Record<string, unknown> = {};
+		const updates: Record<string, any> = {};
 		if (form.has('original_quantity'))
 			updates.original_quantity = Number(form.get('original_quantity'));
 
@@ -95,16 +93,10 @@ export const actions: Actions = {
 		}
 
 		try {
-			// Field values are validated by the Convex mutation's argument validators.
-			await convex.mutation(api.trades.updateTrade, {
-				id: params.id as Id<'trades'>,
-				...(updates as TradeUpdates)
-			});
+			await convex.mutation(api.trades.updateTrade, { id: params.id as Id<'trades'>, ...updates });
 			return { success: true };
-		} catch (err) {
-			return fail(400, {
-				error: (err instanceof Error && err.message) || 'Failed to update trade.'
-			});
+		} catch (err: any) {
+			return fail(400, { error: err.message || 'Failed to update trade.' });
 		}
 	},
 
@@ -112,8 +104,8 @@ export const actions: Actions = {
 		try {
 			await convex.mutation(api.trades.deleteTrade, { id: params.id as Id<'trades'> });
 			return { deleted: true };
-		} catch (err) {
-			return { deleted: false, error: err instanceof Error ? err.message : undefined };
+		} catch (err: any) {
+			return { deleted: false, error: err.message };
 		}
 	}
 };

@@ -1,8 +1,10 @@
 import Papa from 'papaparse';
 import { parseBinanceDate as parseTHDate, type FuturesTrade } from './binance-parser';
+import { formatDuration, positionTimes } from '../../../convex/lib/positionOpen';
 
 export interface TradeHistoryTrade extends FuturesTrade {
 	fee: number;
+	duration?: string;
 }
 
 function liquidationFlag(row: Record<string, string>): boolean | undefined {
@@ -65,6 +67,34 @@ export function parseTradeHistoryCSV(csvText: string): TradeHistoryTrade[] {
 		orderMap.get(key)!.push(row);
 	}
 
+	// Opening rows (zero realized PnL) give each position's entry time. Times are read in the export's own timezone.
+	const toMs = (raw: string) => {
+		const { date, time } = parseTHDate(raw);
+		return Date.parse(date + 'T' + time + 'Z');
+	};
+	const chronological =
+		rows.length > 1 && (rows[0]['Time'] ?? '') > (rows[rows.length - 1]['Time'] ?? '')
+			? [...rows].reverse()
+			: rows;
+	const times = positionTimes(
+		chronological.flatMap((r) => {
+			const orderId = r['Order ID']?.trim();
+			const time = toMs(r['Time'] ?? '');
+			if (!orderId || !Number.isFinite(time)) return [];
+			return [
+				{
+					orderId,
+					symbol: r['Symbol']?.trim() ?? '',
+					time,
+					side: r['Side']?.trim().toUpperCase() === 'BUY' ? ('BUY' as const) : ('SELL' as const),
+					quantity: parseFloat(r['Quantity'] ?? '0') || 0,
+					price: parseFloat(r['Price'] ?? '0') || 0,
+					realized: parseFloat(r['Realized Profit'] ?? '0') || 0
+				}
+			];
+		})
+	);
+
 	const trades: TradeHistoryTrade[] = [];
 
 	for (const [orderId, fills] of orderMap) {
@@ -109,6 +139,8 @@ export function parseTradeHistoryCSV(csvText: string): TradeHistoryTrade[] {
 
 		// Round to avoid floating-point noise
 		const pnl = Math.round(totalRP * 1e8) / 1e8;
+		const span = times.get(orderId);
+		const opened = span ? new Date(span.openedAt).toISOString() : undefined;
 
 		trades.push({
 			coin,
@@ -118,8 +150,9 @@ export function parseTradeHistoryCSV(csvText: string): TradeHistoryTrade[] {
 			quantity: totalQty || null,
 			pnl,
 			...(liquidated === undefined ? {} : { liquidated }),
-			date: date_closed,
-			time,
+			date: opened ? opened.slice(0, 10) : date_closed,
+			time: opened ? opened.slice(11, 19) : time,
+			...(span ? { duration: formatDuration(span.closedAt - span.openedAt) } : {}),
 			date_closed,
 			time_closed: time,
 			fee,

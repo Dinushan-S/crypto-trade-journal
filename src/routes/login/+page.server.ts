@@ -1,6 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { api } from '../../../convex/_generated/api';
 import { safeRedirectTo, setAuthCookies } from '$lib/auth';
+import { createConvexServerClient } from '$lib/convex';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -9,7 +10,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies, locals, url }) => {
+	default: async ({ request, cookies, url }) => {
 		const data = await request.formData();
 		const email = String(data.get('email') ?? '').trim();
 		const password = String(data.get('password') ?? '');
@@ -22,7 +23,7 @@ export const actions: Actions = {
 
 		let result;
 		try {
-			result = await locals.convex.action(api.auth.signIn, {
+			result = await createConvexServerClient().action(api.auth.signIn, {
 				provider: 'password',
 				params: { email, password, flow }
 			});

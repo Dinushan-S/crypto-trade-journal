@@ -1,22 +1,16 @@
 <script lang="ts">
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
-	import { formatCurrency, formatDate } from '$lib/utils';
-	import type { PageData, PageProps } from './$types';
+	import { formatPnl, formatCurrency, formatDate } from '$lib/utils';
 
-	type Trade = PageData['trade'];
-	// Group trades carry extra summary fields; flatten the union so the template can read
-	// them behind its `is_group` checks.
-	type GroupTrade = Extract<Trade, { partial_closes: unknown }>;
-
-	let { data, form }: PageProps = $props();
+	let { data, form } = $props();
 	let editing = $state(false);
 	let saving = $state(false);
 	let showDeleteConfirm = $state(false);
 
-	const trade = $derived(data.trade as Trade & Partial<GroupTrade>);
+	const trade = $derived(data.trade as any);
 	const groupLockedFields = [
 		'coin',
 		'position',
@@ -29,17 +23,17 @@
 	];
 	const leverageNumber = $derived(
 		/^\d+(\.\d+)?x?$/i.test((trade.leverage ?? '').trim())
-			? Number((trade.leverage ?? '').trim().replace(/x$/i, ''))
+			? Number(trade.leverage.trim().replace(/x$/i, ''))
 			: NaN
 	);
 	const initialMargin = $derived(
-		trade.is_group && trade.entry_price != null && trade.entry_price > 0 && leverageNumber > 0
-			? (trade.entry_price * trade.original_quantity!) / leverageNumber
+		trade.is_group && trade.entry_price > 0 && leverageNumber > 0
+			? (trade.entry_price * trade.original_quantity) / leverageNumber
 			: null
 	);
 	const remainingMargin = $derived(
 		initialMargin != null
-			? (initialMargin * trade.remaining_quantity!) / trade.original_quantity!
+			? (initialMargin * trade.remaining_quantity) / trade.original_quantity
 			: null
 	);
 	$effect(() => {
@@ -47,12 +41,12 @@
 	});
 
 	$effect(() => {
-		if (form?.deleted) goto(resolve('/trades'));
+		if (form?.deleted) goto('/trades');
 		if (form?.success) {
 			editing = false;
 		}
 	});
-	const editFields = [
+	const editFields: [string, string, string][] = [
 		['Coin', 'coin', 'text'],
 		['Position', 'position', 'text'],
 		['Date', 'date', 'date'],
@@ -73,17 +67,17 @@
 		['Date Closed', 'date_closed', 'date'],
 		['Close Time', 'time_closed', 'time'],
 		['Closed Reason', 'closed_reason', 'text']
-	] as const;
+	];
 
-	const textareaFields = [
+	const textareaFields: [string, string][] = [
 		['Reason', 'reason'],
 		['Pre Notes', 'pre_notes'],
 		['Post Notes', 'post_notes']
-	] as const;
+	];
 
 	const timeframes = ['1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W'];
 
-	const detailRows = $derived<[string, string | number | null | undefined][]>([
+	const detailRows = $derived<[string, string | null | undefined][]>([
 		['Liquidated', (trade.liquidated ?? !!data.liquidationId) ? 'Yes' : 'No'],
 		['Strategy', trade.strategy],
 		['Timeframes', trade.timeframes?.join(', ')],
@@ -92,6 +86,11 @@
 		['Range %', trade.range_pct != null ? `${trade.range_pct}%` : null],
 		['Quantity', trade.quantity],
 		['Fee', trade.fee != null ? `$${trade.fee}` : null],
+		['Liquidation charge', trade.liquidation_fee ? `$${trade.liquidation_fee}` : null],
+		[
+			'Net after recorded trading fees and liquidation charges',
+			trade.net_pnl != null ? formatPnl(trade.net_pnl, data.lkr?.rate) : null
+		],
 		['Duration', trade.duration],
 		['Date Closed', formatDate(trade.date_closed)],
 		['Close Time', trade.time_closed],
@@ -104,13 +103,24 @@
 <svelte:head><title>{trade.coin} Trade — Qulem-Trade</title></svelte:head>
 
 <div class="page">
+	{#if data.lkr}
+		<p class="muted-sm" style="margin-bottom:0.75rem;">
+			Estimated LKR at the latest ledger rate of {data.lkr.rate.toLocaleString('en-LK')} LKR per USD from
+			{formatDate(data.lkr.date)}.
+		</p>
+	{:else}
+		<p class="muted-sm" style="margin-bottom:0.75rem;">
+			Add a USD/LKR rate to a Ledger entry to see LKR estimates.
+		</p>
+	{/if}
+
 	<!-- Header -->
 	<div class="page-header">
 		<div style="display:flex;align-items:center;gap:1rem;">
-			<a href={resolve('/trades')} class="link-muted">← Trades</a>
+			<a href="/trades" class="link-muted">← Trades</a>
 			<div>
 				<div style="display:flex;align-items:center;gap:0.75rem;">
-					<h1 class="stat-value-lg">{trade.coin}</h1>
+					<h1 class="page-title">{trade.coin}</h1>
 					<span
 						style="padding:0.25rem 0.625rem;border-radius:0.375rem;font-size:0.8rem;font-weight:700;
             background:{trade.position === 'Long'
@@ -138,9 +148,7 @@
 					{/if}
 				</div>
 				<p style="color:var(--text-muted);font-size:0.8rem;margin-top:0.125rem;">
-					{formatDate(trade.date)} · {trade.source === 'futures_import'
-						? '📥 Imported'
-						: '✏️ Manual'}
+					{formatDate(trade.date)} · {trade.source === 'futures_import' ? 'Imported' : 'Manual'}
 				</p>
 			</div>
 		</div>
@@ -148,13 +156,13 @@
 			{#if !trade.is_group && trade.source !== 'combined_notes'}
 				<a
 					href={data.liquidationId
-						? resolve('/(app)/liquidations/[id]?edit', { id: data.liquidationId })
-						: resolve(`/liquidations/new?tradeIds=${encodeURIComponent(trade.id)}`)}
+						? '/liquidations/' + data.liquidationId + '?edit'
+						: '/liquidations/new?tradeIds=' + encodeURIComponent(trade.id)}
 					class="btn-ghost">{data.liquidationId ? 'Edit Liquidation' : 'Log Liquidation'}</a
 				>
 			{/if}
 			<a
-				href={resolve(`/mistakes/new?trade_id=${trade.id}`)}
+				href="/mistakes/new?trade_id={trade.id}"
 				style="padding:0.5rem 0.875rem;border:1px solid var(--accent);border-radius:0.5rem;background:color-mix(in srgb, var(--accent) 12%, transparent);color:var(--accent);font-size:0.875rem;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:0.375rem;"
 			>
 				<svg
@@ -174,7 +182,7 @@
 				onclick={() => (editing = !editing)}
 				style="padding:0.5rem 0.875rem;border:1px solid var(--border);border-radius:0.5rem;background:transparent;color:var(--text-muted);font-size:0.875rem;cursor:pointer;"
 			>
-				{editing ? '✕ Cancel' : '✏️ Edit'}
+				{editing ? 'Cancel' : 'Edit'}
 			</button>
 			<button
 				disabled={trade.is_group || !!trade.parent_trade_id}
@@ -188,36 +196,12 @@
 
 	<!-- Delete confirm modal -->
 	{#if showDeleteConfirm}
-		<div
-			style="position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;z-index:50;"
-		>
-			<div
-				style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1.5rem;max-width:400px;width:90%;"
-			>
-				<h2
-					style="font-family:'JetBrains Mono',monospace;font-size:1rem;color:var(--text-primary);margin-bottom:0.75rem;"
-				>
-					Delete Trade?
-				</h2>
-				<p style="color:var(--text-muted);font-size:0.875rem;margin-bottom:1.25rem;">
-					This will permanently delete the {trade.coin} trade. This cannot be undone.
-				</p>
-				<div style="display:flex;gap:0.75rem;">
-					<form method="POST" action="?/delete" use:enhance>
-						<button
-							type="submit"
-							style="padding:0.5rem 1rem;background:var(--loss);color:#fff;border:none;border-radius:0.5rem;font-size:0.875rem;font-weight:600;cursor:pointer;"
-							>Delete</button
-						>
-					</form>
-					<button
-						onclick={() => (showDeleteConfirm = false)}
-						style="padding:0.5rem 1rem;border:1px solid var(--border);border-radius:0.5rem;background:transparent;color:var(--text-muted);font-size:0.875rem;cursor:pointer;"
-						>Cancel</button
-					>
-				</div>
-			</div>
-		</div>
+		<ConfirmDialog
+			title="Delete this trade?"
+			message={`The ${trade.coin} trade on ${trade.date} will be permanently deleted. This can't be undone.`}
+			action="?/delete"
+			onclose={() => (showDeleteConfirm = false)}
+		/>
 	{/if}
 
 	{#if form?.error}
@@ -225,14 +209,17 @@
 	{/if}
 
 	<!-- PnL hero -->
+	{#if trade.transaction_costs_matched || trade.is_group}
+		<p class="muted-sm" style="margin-bottom:1rem;">
+			Trade net includes recorded closing fees and liquidation charges. Funding and opening-order
+			fees are included separately in the Binance account PnL on the Trade Log.
+		</p>
+	{/if}
 	{#if trade.combined_notes_id}<p style="margin-bottom:1rem;">
-			<a href={resolve('/(app)/trades/[id]', { id: trade.combined_notes_id })}
-				>View shared notes from an earlier combination</a
-			>
+			<a href="/trades/{trade.combined_notes_id}">View shared notes from an earlier combination</a>
 		</p>{/if}
 	{#if trade.parent_trade_id}<p style="margin-bottom:1rem;">
-			This is an individual close. <a
-				href={resolve('/(app)/trades/[id]', { id: trade.parent_trade_id })}>View combined trade</a
+			This is an individual close. <a href="/trades/{trade.parent_trade_id}">View combined trade</a
 			>. Undo Combine before deleting or changing its coin/direction.
 		</p>{/if}
 	{#if trade.source === 'combined_notes'}<p style="margin-bottom:1rem;">
@@ -246,9 +233,9 @@
 				Original quantity: {trade.original_quantity} · Closed: {trade.closed_quantity} · Remaining: {trade.remaining_quantity}
 			</p>
 			<p>
-				Recorded fees: {formatCurrency(trade.fee)} · After recorded fees: {formatCurrency(
-					trade.net_pnl
-				)}
+				Trading fees: {formatCurrency(trade.fee)} · Liquidation charges: {formatCurrency(
+					trade.liquidation_fee
+				)} · Net: {formatPnl(trade.net_pnl, data.lkr?.rate)}
 			</p>
 			<p class="muted-sm" style="margin:0.75rem 0;">
 				Estimated initial margin: {initialMargin == null
@@ -270,14 +257,14 @@
 						></thead
 					>
 					<tbody
-						>{#each trade.partial_closes ?? [] as c (c._id)}<tr>
+						>{#each trade.partial_closes as c}<tr>
 								<td
 									>{formatDate(c.date_closed ?? c.date)}
 									{c.time_closed ?? (c.source === 'futures_import' ? c.time : '') ?? ''}</td
 								><td>{c.quantity}</td><td>{c.exit_price ?? 'Unknown'}</td><td
-									>{formatCurrency(c.pnl)}</td
+									>{formatPnl(c.pnl, data.lkr?.rate)}</td
 								><td>{formatCurrency(c.fee)}</td><td>{c.liquidated ? 'Yes' : 'No'}</td><td
-									><a href={resolve('/(app)/trades/[id]', { id: c._id })}>View / Edit</a></td
+									><a href="/trades/{c._id}">View / Edit</a></td
 								>
 							</tr>{/each}</tbody
 					>
@@ -299,13 +286,11 @@
 			</details>
 		</section>
 	{/if}
-	<div
-		style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1.25rem;margin-bottom:1rem;display:flex;gap:2rem;flex-wrap:wrap;"
-	>
+	<div class="card" style="margin-bottom:1rem;display:flex;gap:2rem;flex-wrap:wrap;">
 		<div>
 			<div class="field-label-tight">PnL</div>
 			<div
-				style="font-family:'JetBrains Mono',monospace;font-size:1.75rem;font-weight:700;color:{trade.pnl ==
+				style="font-family:'Geist Mono',monospace;font-size:1.75rem;font-weight:700;color:{trade.pnl ==
 				null
 					? 'var(--text-muted)'
 					: trade.pnl > 0
@@ -314,14 +299,15 @@
 							? 'var(--loss)'
 							: 'var(--text-muted)'};"
 			>
-				{formatCurrency(trade.pnl)}
+				{formatPnl(trade.pnl, data.lkr?.rate)}
 			</div>
 		</div>
 		{#if trade.entry_price}
 			<div>
 				<div class="field-label-tight">Entry</div>
 				<div
-					style="font-family:'JetBrains Mono',monospace;font-size:1.5rem;font-weight:600;color:var(--text-primary);"
+					class="tabular-nums"
+					style="font-size:1.5rem;font-weight:600;color:var(--text-primary);"
 				>
 					{trade.entry_price}
 				</div>
@@ -330,9 +316,7 @@
 		{#if trade.stop_loss}
 			<div>
 				<div class="field-label-tight">Stop Loss</div>
-				<div
-					style="font-family:'JetBrains Mono',monospace;font-size:1.5rem;font-weight:600;color:var(--loss);"
-				>
+				<div class="tabular-nums" style="font-size:1.5rem;font-weight:600;color:var(--loss);">
 					{trade.stop_loss}
 				</div>
 			</div>
@@ -341,7 +325,8 @@
 			<div>
 				<div class="field-label-tight">Exit Price</div>
 				<div
-					style="font-family:'JetBrains Mono',monospace;font-size:1.5rem;font-weight:600;color:var(--text-primary);"
+					class="tabular-nums"
+					style="font-size:1.5rem;font-weight:600;color:var(--text-primary);"
 				>
 					{trade.exit_price}
 				</div>
@@ -370,20 +355,13 @@
 				};
 			}}
 		>
-			<div
-				style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1.5rem;"
-			>
+			<div class="card-lg">
 				<div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1rem;">
-					{#each editFields as [label, name, type] (name)}
+					{#each editFields as [label, name, type]}
 						{#if !trade.is_group || !groupLockedFields.includes(name)}
 							<div>
-								<label
-									for="edit-{name}"
-									style="display:block;font-size:0.7rem;font-weight:600;color:var(--text-muted);margin-bottom:0.25rem;text-transform:uppercase;letter-spacing:0.05em;"
-									>{label}</label
-								>
+								<label class="form-label">{label}</label>
 								<input
-									id="edit-{name}"
 									{type}
 									{name}
 									step={type === 'number'
@@ -393,7 +371,9 @@
 										: type === 'time'
 											? 'any'
 											: undefined}
-									value={trade[name] ?? ''}
+									value={(name === 'fee' && trade.transaction_costs_matched
+										? trade.recorded_fee
+										: trade[name]) ?? ''}
 									class="input-inline"
 								/>
 							</div>
@@ -430,12 +410,12 @@
 				<!-- Timeframes -->
 				<div style="margin-bottom:1rem;">
 					<div
-						style="font-size:0.7rem;font-weight:600;color:var(--text-muted);margin-bottom:0.5rem;text-transform:uppercase;letter-spacing:0.05em;"
+						style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.5rem;text-transform:uppercase;letter-spacing:0.05em;"
 					>
 						Timeframes
 					</div>
 					<div style="display:flex;flex-wrap:wrap;gap:0.375rem;">
-						{#each timeframes as tf (tf)}
+						{#each timeframes as tf}
 							{@const active = (trade.timeframes ?? []).includes(tf)}
 							<label
 								style="padding:0.25rem 0.625rem;border-radius:0.375rem;border:1px solid {active
@@ -444,7 +424,7 @@
 									? 'color-mix(in srgb,var(--accent) 15%,transparent)'
 									: 'transparent'};color:{active
 									? 'var(--accent)'
-									: 'var(--text-muted)'};font-size:0.75rem;font-family:'JetBrains Mono',monospace;cursor:pointer;"
+									: 'var(--text-muted)'};font-size:0.75rem;font-family:'Geist Mono',monospace;cursor:pointer;"
 							>
 								<input
 									type="checkbox"
@@ -460,14 +440,10 @@
 				</div>
 
 				<!-- Textareas -->
-				{#each textareaFields as [label, name] (name)}
+				{#each textareaFields as [label, name]}
 					<div style="margin-bottom:1rem;">
-						<label
-							for="edit-{name}"
-							style="display:block;font-size:0.7rem;font-weight:600;color:var(--text-muted);margin-bottom:0.25rem;text-transform:uppercase;letter-spacing:0.05em;"
-							>{label}</label
-						>
-						<textarea id="edit-{name}" {name} rows="3" class="input-inline" style="resize:vertical;"
+						<label class="form-label">{label}</label>
+						<textarea {name} rows="3" class="input-inline" style="resize:vertical;"
 							>{trade[name] ?? ''}</textarea
 						>
 					</div>
@@ -477,7 +453,7 @@
 					<button
 						type="submit"
 						disabled={saving}
-						style="padding:0.625rem 1.25rem;background:var(--accent);color:#fff;border:none;border-radius:0.5rem;font-weight:600;font-size:0.875rem;cursor:pointer;opacity:{saving
+						style="padding:0.625rem 1.25rem;background:var(--accent);color:var(--on-accent);border:none;border-radius:0.5rem;font-weight:600;font-size:0.875rem;cursor:pointer;opacity:{saving
 							? 0.5
 							: 1};"
 					>
@@ -489,11 +465,9 @@
 		</form>
 	{:else}
 		<!-- Read-only detail view -->
-		<div
-			style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:1.5rem;"
-		>
+		<div class="card-lg">
 			<div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;">
-				{#each detailRows as [label, val] (label)}
+				{#each detailRows as [label, val]}
 					<div>
 						<div class="field-label-tight">{label}</div>
 						<div
@@ -508,7 +482,7 @@
 			{#if trade.reason}
 				<div style="margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid var(--border);">
 					<div
-						style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.5rem;"
+						style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.5rem;"
 					>
 						Reason / Setup
 					</div>
@@ -522,7 +496,7 @@
 			{#if trade.pre_notes}
 				<div style="margin-top:1.25rem;">
 					<div
-						style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.5rem;"
+						style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.5rem;"
 					>
 						Pre Notes
 					</div>
@@ -536,7 +510,7 @@
 			{#if trade.post_notes}
 				<div style="margin-top:1.25rem;">
 					<div
-						style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.5rem;"
+						style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.5rem;"
 					>
 						Post Notes
 					</div>

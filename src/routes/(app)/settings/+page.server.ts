@@ -5,17 +5,43 @@ import { api } from '../../../../convex/_generated/api';
 export const load: PageServerLoad = async ({ locals, cookies }) => {
 	const calendarTz = (cookies.get('calendarTz') ?? 'local') as 'local' | 'utc';
 	let mySession: { start: string; end: string; tz: string } | null = null;
-	const s = await locals.convex.query(api.userSettings.getUserSettings, {}).catch(() => null);
-	if (s)
-		mySession = {
-			start: s.my_session_start ?? '04:30',
-			end: s.my_session_end ?? '12:30',
-			tz: s.view_tz ?? 'utc'
-		};
-	return { user: locals.user, calendarTz, mySession };
+	try {
+		const s: any = await locals.convex
+			.query(api.userSettings.getUserSettings, {} as any)
+			.catch(() => null);
+		if (s)
+			mySession = {
+				start: s.my_session_start ?? '04:30',
+				end: s.my_session_end ?? '12:30',
+				tz: s.view_tz ?? 'utc'
+			};
+	} catch {}
+	const binance = await locals.convex.query(api.binanceState.status, {}).catch(() => null);
+	const binanceP2p = await locals.convex.query(api.binanceP2pState.status, {}).catch(() => null);
+	return { user: locals.user, calendarTz, mySession, binance, binanceP2p };
 };
 
 export const actions: Actions = {
+	syncBinance: async ({ locals }) => {
+		try {
+			await locals.convex.mutation(api.binanceState.syncNow, {});
+			return { binanceRequested: true };
+		} catch {
+			return fail(400, {
+				binanceError: 'Could not start the Binance sync for this journal account.'
+			});
+		}
+	},
+
+	syncBinanceP2p: async ({ locals }) => {
+		try {
+			await locals.convex.mutation(api.binanceP2pState.syncNow, {});
+			return { binanceP2pRequested: true };
+		} catch {
+			return fail(400, { binanceP2pError: 'Could not start the Binance P2P sync.' });
+		}
+	},
+
 	updatePassword: async ({ request }) => {
 		const form = await request.formData();
 		const password = form.get('password') as string;
@@ -26,16 +52,6 @@ export const actions: Actions = {
 		if (password !== confirm) return fail(400, { error: 'Passwords do not match.' });
 
 		return { success: true };
-	},
-
-	clearTrades: async ({ locals }) => {
-		if (!locals.user) return fail(401, { clearError: 'Not authenticated.' });
-		return { clearSuccess: 'trades' };
-	},
-
-	clearLedger: async ({ locals }) => {
-		if (!locals.user) return fail(401, { clearError: 'Not authenticated.' });
-		return { clearSuccess: 'ledger' };
 	},
 
 	setTimezone: async ({ request, cookies }) => {

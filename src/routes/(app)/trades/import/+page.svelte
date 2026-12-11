@@ -5,6 +5,11 @@
 	} from '$lib/utils/binance-trade-history-parser';
 	import { resolve } from '$app/paths';
 	import TradeLoader from '$lib/components/TradeLoader.svelte';
+	import {
+		isTransactionCSV,
+		parseTransactionCSV,
+		type BinanceTransaction
+	} from '$lib/utils/binance-transaction-parser';
 
 	let step = $state<1 | 2 | 3>(1);
 	let fileName = $state('');
@@ -16,6 +21,9 @@
 	let importResult = $state<{ imported: number; updated: number; skipped: number } | null>(null);
 	let error = $state('');
 	let dragOver = $state(false);
+	let transactions = $state<BinanceTransaction[]>([]);
+	let transactionMode = $state(false);
+	let offsetHours = $state<number | undefined>(undefined);
 
 	let selectedTrades = $derived(parsedTrades.filter((_, i) => selected.has(i)));
 
@@ -25,6 +33,8 @@
 			return;
 		}
 		fileName = file.name;
+		const offset = file.name.match(/UTC([+-]\d+(?:\.\d+)?)/i);
+		offsetHours = offset ? Number(offset[1]) : undefined;
 		const reader = new FileReader();
 		reader.onload = async (e) => {
 			csvText = e.target?.result as string;
@@ -37,6 +47,17 @@
 		error = '';
 		processing = true;
 		try {
+			transactionMode = isTransactionCSV(csvText);
+			transactions = [];
+			parsedTrades = [];
+			if (transactionMode) {
+				step = 2;
+				transactions = parseTransactionCSV(csvText, offsetHours ?? NaN);
+				if (transactions.length > 1000)
+					throw new Error('Export a shorter period: maximum 1,000 transactions per import.');
+				step = 2;
+				return;
+			}
 			const trades = parseTradeHistoryCSV(csvText);
 			parsedTrades = trades;
 			selected = new Set(trades.map((_, i) => i));
@@ -60,10 +81,12 @@
 		const toImport = parsedTrades.filter((_, i) => selected.has(i));
 
 		try {
-			const res = await fetch('/api/trades/import', {
+			const res = await fetch(transactionMode ? '/api/trades/transactions' : '/api/trades/import', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ filename: fileName, trades: toImport })
+				body: JSON.stringify(
+					transactionMode ? { csv: csvText, offsetHours } : { filename: fileName, trades: toImport }
+				)
 			});
 			const data = await res.json();
 			if (!res.ok) throw new Error(data.message || 'Import failed');
@@ -86,8 +109,8 @@
 
 <div class="page">
 	<div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.5rem;">
-		<a href={resolve('/trades')} class="link-muted">← Trades</a>
-		<h1 class="stat-value">Import Trade History CSV</h1>
+		<a href="/trades" class="link-muted">← Trades</a>
+		<h1 class="page-title">Import Binance CSV</h1>
 	</div>
 
 	<div
@@ -105,7 +128,7 @@
 						? 'color-mix(in srgb,var(--accent) 20%,transparent)'
 						: 'transparent'};
         color:{step === (s as number)
-					? '#fff'
+					? 'var(--on-accent)'
 					: step > (s as number)
 						? 'var(--accent)'
 						: 'var(--text-muted)'};"
@@ -125,9 +148,7 @@
 
 	{#if step === 1}
 		{#if processing}
-			<div
-				style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:3rem;text-align:center;"
-			>
+			<div class="empty-state">
 				<TradeLoader label="Analysing trades…" />
 			</div>
 		{:else}
@@ -149,9 +170,8 @@
 					if (f) handleFile(f);
 				}}
 			>
-				<div style="font-size:2.5rem;margin-bottom:1rem;">📂</div>
 				<p style="color:var(--text-primary);font-weight:600;margin-bottom:0.5rem;">
-					Drop your Binance Futures Trade History CSV here
+					Drop your Binance Futures Trade History or Transaction History CSV here
 				</p>
 				<p style="color:var(--text-muted);font-size:0.875rem;margin-bottom:1.5rem;">
 					Or click to browse · .csv files only
@@ -168,7 +188,7 @@
 				/>
 				<label
 					for="csv-input"
-					style="padding:0.625rem 1.5rem;background:var(--accent);color:#fff;border-radius:0.5rem;font-size:0.875rem;font-weight:500;cursor:pointer;"
+					style="padding:0.625rem 1.5rem;background:var(--accent);color:var(--on-accent);border-radius:0.5rem;font-size:0.875rem;font-weight:500;cursor:pointer;"
 					>Browse Files</label
 				>
 			</div>
@@ -182,13 +202,64 @@
 				style="margin-top:1rem;padding:0.75rem 1rem;background:var(--surface);border:1px solid var(--border);border-radius:0.5rem;"
 			>
 				<p class="muted-sm">
-					Expected format: <span
-						style="font-family:'JetBrains Mono',monospace;color:var(--text-primary);"
+					Expected format: <span class="tabular-nums" style="color:var(--text-primary);"
 						>Binance → Orders → Futures → Trade History → Export</span
 					>
 				</p>
 			</div>
 		{/if}
+	{:else if step === 2 && transactionMode}
+		<section class="card" style="padding:1.25rem;margin-bottom:1rem;">
+			<h2>Transaction History detected</h2>
+			<p style="margin:0.75rem 0;">{fileName} · {transactions.length} transactions</p>
+			<label class="form-label" for="export-offset">Export timezone (UTC offset in hours)</label>
+			<input
+				id="export-offset"
+				class="input"
+				type="number"
+				min="-12"
+				max="14"
+				step="0.25"
+				bind:value={offsetHours}
+				onchange={processCSV}
+			/>
+			<p class="muted-sm" style="margin:0.75rem 0;">
+				Use the timezone in the export filename. For matching, export Trade History and Transaction
+				History in the same timezone. Daily account totals use UTC.
+			</p>
+			<p class="muted-sm">
+				Charges attach to a trade only when the export provides its Order ID. Other commissions and
+				liquidation charges remain unmatched account costs. Funding is included in account totals.
+				Transfers are excluded from PnL. Re-imports do not duplicate transactions.
+			</p>
+			<div class="scroll-x" style="max-height:400px;margin:1rem 0;">
+				<table class="table">
+					<thead
+						><tr><th>Export time</th><th>Type</th><th>Symbol</th><th>Amount</th><th>Asset</th></tr
+						></thead
+					>
+					<tbody
+						>{#each transactions as row}<tr
+								><td>{row.time}</td><td>{row.type}</td><td>{row.symbol}</td><td>{row.amount}</td><td
+									>{row.asset}</td
+								></tr
+							>{/each}</tbody
+					>
+				</table>
+			</div>
+			<button
+				class="btn-primary"
+				disabled={importing || !transactions.length || !!error}
+				onclick={confirmImport}>{importing ? 'Importing…' : 'Import Transactions'}</button
+			>
+			<button
+				class="btn-ghost"
+				onclick={() => {
+					step = 1;
+					transactions = [];
+				}}>Back</button
+			>
+		</section>
 	{:else if step === 2}
 		<div
 			style="margin-bottom:1rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.5rem;"
@@ -202,15 +273,14 @@
 			</div>
 		</div>
 
-		<div
-			style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;overflow:hidden;margin-bottom:1rem;"
-		>
-			<div style="overflow-x:auto;max-height:400px;overflow-y:auto;">
+		<div class="card-flush" style="margin-bottom:1rem;">
+			<div class="scroll-x" style="max-height:400px;overflow-y:auto;">
 				<table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
 					<thead style="position:sticky;top:0;background:var(--bg);">
 						<tr class="row-divider">
 							<th
-								style="padding:0.5rem 0.75rem;text-align:left;font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;width:40px;"
+								class="td"
+								style="text-align:left;font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;width:40px;"
 							>
 								<input
 									type="checkbox"
@@ -226,7 +296,8 @@
 							</th>
 							{#each ['Date', 'Coin', 'Side', 'Entry', 'Exit', 'Qty', 'PnL', 'Liquidated'] as col (col)}
 								<th
-									style="padding:0.5rem 0.75rem;text-align:left;font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
+									class="td"
+									style="text-align:left;font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;"
 									>{col}</th
 								>
 							{/each}
@@ -242,13 +313,8 @@
 										onchange={() => toggleSelect(i)}
 									/>
 								</td>
-								<td
-									style="padding:0.5rem 0.75rem;font-family:'JetBrains Mono',monospace;color:var(--text-muted);"
-									>{trade.date}</td
-								>
-								<td style="padding:0.5rem 0.75rem;font-weight:600;color:var(--text-primary);"
-									>{trade.coin}</td
-								>
+								<td class="td-mono" style="color:var(--text-muted);">{trade.date}</td>
+								<td class="td" style="font-weight:600;color:var(--text-primary);">{trade.coin}</td>
 								<td class="td">
 									<span
 										style="color:{trade.position === 'Long'
@@ -260,7 +326,7 @@
 								<td class="td-mono">{trade.exit_price ?? '—'}</td>
 								<td class="td-mono">{trade.quantity ?? '—'}</td>
 								<td
-									style="padding:0.5rem 0.75rem;font-family:'JetBrains Mono',monospace;font-weight:600;color:{trade.pnl >
+									style="padding:0.5rem 0.75rem;font-family:'Geist Mono',monospace;font-weight:600;color:{trade.pnl >
 									0
 										? 'var(--win)'
 										: trade.pnl < 0
@@ -287,7 +353,7 @@
 			<button
 				onclick={confirmImport}
 				disabled={importing || selectedTrades.length === 0}
-				style="padding:0.625rem 1.5rem;background:var(--accent);color:#fff;border:none;border-radius:0.5rem;font-weight:600;font-size:0.875rem;cursor:pointer;opacity:{importing ||
+				style="padding:0.625rem 1.5rem;background:var(--accent);color:var(--on-accent);border:none;border-radius:0.5rem;font-weight:600;font-size:0.875rem;cursor:pointer;opacity:{importing ||
 				selectedTrades.length === 0
 					? 0.5
 					: 1};display:inline-flex;align-items:center;gap:0.5rem;"
@@ -311,23 +377,27 @@
 			</button>
 		</div>
 	{:else}
-		<div
-			style="background:var(--surface);border:1px solid var(--border);border-radius:0.75rem;padding:3rem;text-align:center;"
-		>
-			<div style="font-size:2.5rem;margin-bottom:1rem;">✅</div>
+		<div class="empty-state">
 			<h2
-				style="font-family:'JetBrains Mono',monospace;font-size:1.1rem;color:var(--text-primary);margin-bottom:0.5rem;"
+				class="tabular-nums"
+				style="font-size:1.1rem;color:var(--text-primary);margin-bottom:0.5rem;"
 			>
 				Import Complete
 			</h2>
-			<p style="color:var(--text-muted);font-size:0.875rem;margin-bottom:0.5rem;">
-				{importResult?.imported} trades imported · {importResult?.updated} updated · {importResult?.skipped}
-				unchanged
-			</p>
+			{#if transactionMode}<p style="margin-bottom:1rem;">
+					{importResult?.imported} transactions saved · {importResult?.skipped} already imported. Charges
+					without a verified order remain unmatched account costs.
+				</p>{/if}
+			{#if !transactionMode}
+				<p style="color:var(--text-muted);font-size:0.875rem;margin-bottom:0.5rem;">
+					{importResult?.imported} trades imported · {importResult?.updated} updated · {importResult?.skipped}
+					unchanged
+				</p>
+			{/if}
 			<div style="display:flex;gap:0.75rem;justify-content:center;margin-top:1.5rem;">
 				<a
-					href={resolve('/trades')}
-					style="padding:0.625rem 1.5rem;background:var(--accent);color:#fff;border-radius:0.5rem;text-decoration:none;font-size:0.875rem;font-weight:500;"
+					href="/trades"
+					style="padding:0.625rem 1.5rem;background:var(--accent);color:var(--on-accent);border-radius:0.5rem;text-decoration:none;font-size:0.875rem;font-weight:500;"
 					>View Trades</a
 				>
 				<button

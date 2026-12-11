@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
-	import { formatCurrency } from '$lib/utils';
+	import { formatPnl, formatCurrency, formatDate } from '$lib/utils';
 	import type { Doc } from '../../../../../convex/_generated/dataModel';
 	import type { PageProps } from './$types';
 	let { data, form }: PageProps = $props();
@@ -42,9 +42,20 @@
 
 <svelte:head><title>Combine Trades - Qulem-Trade</title></svelte:head>
 <div class="page">
+	{#if data.lkr}
+		<p class="muted-sm" style="margin-bottom:0.75rem;">
+			Estimated LKR at the latest ledger rate of {data.lkr.rate.toLocaleString('en-LK')} LKR per USD from
+			{formatDate(data.lkr.date)}.
+		</p>
+	{:else}
+		<p class="muted-sm" style="margin-bottom:0.75rem;">
+			Add a USD/LKR rate to a Ledger entry to see LKR estimates.
+		</p>
+	{/if}
+
 	<div class="page-header">
-		<h1 class="stat-value">Review &amp; Combine Trades</h1>
-		<a href={resolve('/trades')} class="btn-ghost">Back to Trades</a>
+		<h1 class="page-title">Review &amp; Combine Trades</h1>
+		<a href="/trades" class="btn-ghost">Back to Trades</a>
 	</div>
 	<p class="muted-sm" style="margin-bottom:1rem;">
 		Confirm these closes belong to the same position. Original records, notes and liquidation links
@@ -80,7 +91,7 @@
 								''}</td
 						>
 						<td>{c.quantity ?? 'Missing'}</td><td>{c.exit_price ?? 'Unknown'}</td><td
-							>{formatCurrency(c.pnl)}</td
+							>{formatPnl(c.pnl, data.lkr?.rate)}</td
 						><td>{formatCurrency(c.fee)}</td>
 						<td
 							><details>
@@ -98,9 +109,13 @@
 		</table>
 	</div>
 	<p style="margin-bottom:1rem;">
-		{closes.length} closes · Closed quantity: {closedQuantity} · Realized P&amp;L: {formatCurrency(
-			pnl
-		)} · Recorded fees: {formatCurrency(fees)} · After recorded fees: {formatCurrency(pnl - fees)}
+		{closes.length} closes · Closed quantity: {closedQuantity} · Realized P&amp;L: {formatPnl(
+			pnl,
+			data.lkr?.rate
+		)} · Recorded fees: {formatCurrency(fees)} · After recorded fees: {formatPnl(
+			pnl - fees,
+			data.lkr?.rate
+		)}
 	</p>
 	<form
 		method="POST"
