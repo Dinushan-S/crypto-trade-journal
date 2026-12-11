@@ -27,16 +27,29 @@ export const actions: Actions = {
 		const date = params.date;
 		const session_type = form.get('session_type') as string;
 
-		const fields: Record<string, unknown> = { date, session_type };
+		// Empty inputs become undefined, which clears the stored value on update.
+		const text = (name: string) => (form.get(name) as string | null)?.trim() || undefined;
+		const fields: Record<string, unknown> = { session_notes: text('notes') };
 
 		if (session_type === 'pre') {
-			fields.market_bias = (form.get('market_bias') as string) || undefined;
-			fields.session_notes = (form.get('notes') as string) || undefined;
+			fields.market_bias = text('market_bias');
+			fields.key_levels = text('key_levels');
+			fields.plan = text('plan');
+			const watchlist = text('watchlist')
+				?.split('\n')
+				.map((line) => line.trim())
+				.filter(Boolean);
+			fields.watchlist = watchlist?.length ? watchlist : undefined;
 		} else if (session_type === 'tcl') {
-			fields.session_notes = (form.get('notes') as string) || undefined;
+			fields.observations = text('observations');
+			fields.active_trades = text('active_trades');
+			fields.adjustments = text('adjustments');
 		} else if (session_type === 'post') {
-			fields.what_right = (form.get('lessons') as string) || undefined;
-			fields.session_notes = (form.get('notes') as string) || undefined;
+			fields.review = text('review');
+			fields.mistakes = text('mistakes');
+			fields.what_right = text('lessons');
+			const rating = Number(form.get('emotion_rating'));
+			fields.emotion_rating = rating >= 1 && rating <= 5 ? rating : undefined;
 		}
 
 		try {

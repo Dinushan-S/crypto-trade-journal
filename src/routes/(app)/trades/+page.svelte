@@ -246,12 +246,12 @@
 	const colCount = $derived(columns.length + 1 + (selectionMode ? 1 : 0));
 
 	const details = (t: Trade): Array<[string, string]> => [
-		['Stop loss', t.stop_loss ?? '—'],
+		['Stop loss', t.stop_loss != null ? String(t.stop_loss) : '—'],
 		['Strategy', t.strategy ?? '—'],
 		['Timeframes', t.timeframes?.join(', ') || '—'],
 		['Risk', t.risk_pct != null ? `${t.risk_pct}%` : '—'],
 		['Range', t.range_pct != null ? `${t.range_pct}%` : '—'],
-		['Confidence', t.confidence ?? '—'],
+		['Confidence', t.confidence != null ? String(t.confidence) : '—'],
 		['Duration', t.duration ?? '—'],
 		['Closed', formatDate(t.date_closed)],
 		['Reason', t.reason ?? '—']

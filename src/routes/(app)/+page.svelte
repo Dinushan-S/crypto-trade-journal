@@ -217,7 +217,7 @@
 										>{e.type === 'deposit' ? 'Deposit' : 'Withdrawal'}</td
 									>
 									<td class="r mono num">{usd(ledgerAmount(e))}</td>
-									<td class="r muted">{ledgerLkr(e) ? lkr(ledgerLkr(e)) : '—'}</td>
+									<td class="r muted">{ledgerLkr(e) ? lkr(ledgerLkr(e) ?? 0) : '—'}</td>
 									<td class="r muted">{shortDate(e.date)}</td>
 								</tr>
 							{/each}

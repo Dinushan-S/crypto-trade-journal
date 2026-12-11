@@ -329,11 +329,9 @@
 										{/if}
 									</td>
 									<td class="td-mono" style="color:var(--text-primary);white-space:nowrap;">
-										{#if tr?.releasedUsd > 0}
+										{#if tr?.releasedUsd}
 											${tr.releasedUsd.toFixed(2)}
-											{#if tr.releasedLkr > 0}<span
-													style="color:var(--text-muted);font-size:0.75rem;"
-												>
+											{#if tr.releasedLkr}<span style="color:var(--text-muted);font-size:0.75rem;">
 													· LKR {tr.releasedLkr.toLocaleString('en-US', {
 														maximumFractionDigits: 0
 													})}</span
@@ -453,12 +451,12 @@
 										></td
 									>
 									<td
-										style="padding:0.5rem 0.75rem;font-family:'Geist Mono',monospace;font-weight:600;color:{tr?.balanceUsd >
-										0
+										style="padding:0.5rem 0.75rem;font-family:'Geist Mono',monospace;font-weight:600;color:{(tr?.balanceUsd ??
+											0) > 0
 											? 'var(--loss)'
 											: 'var(--text-muted)'};white-space:nowrap;"
 									>
-										{#if tr?.balanceUsd > 0}
+										{#if tr?.balanceUsd}
 											${tr.balanceUsd.toFixed(2)}
 										{:else}
 											<span style="color:var(--text-muted);">—</span>
@@ -605,7 +603,7 @@
 
 			<form method="POST" action={editEntry ? '?/quickUpdate' : '?/add'} use:enhance={modalEnhance}>
 				{#if editEntry}
-					<input type="hidden" name="id" value={editEntry.id} />
+					<input type="hidden" name="id" value={editEntry?.id} />
 				{:else}
 					<input type="hidden" name="type" value={modalType} />
 				{/if}
@@ -873,11 +871,11 @@
 							closeModal();
 						}}
 				>
-					<input type="hidden" name="id" value={editEntry.id} />
-					<input type="hidden" name="type" value={editEntry.type} />
+					<input type="hidden" name="id" value={editEntry?.id} />
+					<input type="hidden" name="type" value={editEntry?.type} />
 					<div style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border);">
 						<p style="font-size:0.875rem;color:var(--text-muted);margin-bottom:0.75rem;">
-							{editEntry.type === 'withdrawal'
+							{editEntry?.type === 'withdrawal'
 								? 'Reset releases on this withdrawal? This unlinks all allocations and frees the deposits back up.'
 								: 'Reset the lock on this deposit? This will remove the tracking lock.'}
 						</p>

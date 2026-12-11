@@ -160,9 +160,10 @@
 										<span style="font-weight:600;">{t.coin ?? '—'}</span>
 										<span class="muted-xs">{t.position ?? ''}</span>
 										<span
-											style="font-family:'Geist Mono',monospace;font-size:0.75rem;color:{t.pnl > 0
+											style="font-family:'Geist Mono',monospace;font-size:0.75rem;color:{(t.pnl ??
+												0) > 0
 												? 'var(--win)'
-												: t.pnl < 0
+												: (t.pnl ?? 0) < 0
 													? 'var(--loss)'
 													: 'var(--text-muted)'};"
 										>

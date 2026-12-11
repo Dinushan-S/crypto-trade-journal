@@ -170,7 +170,7 @@
 	{:else}
 		<div style="display:flex;flex-direction:column;gap:1.25rem;">
 			{#each filteredMistakes as mistake (mistake.id)}
-				{@const sev = severityColor(mistake.severity)}
+				{@const sev = severityColor(mistake.severity ?? '')}
 				<div class="card" style="display:flex;flex-direction:column;gap:1rem;">
 					<!-- Card Header -->
 					<div

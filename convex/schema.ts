@@ -215,6 +215,14 @@ export default defineSchema({
 		what_right: v.optional(v.string()),
 		what_wrong: v.optional(v.string()),
 		tomorrow_plan: v.optional(v.string()),
+		key_levels: v.optional(v.string()),
+		plan: v.optional(v.string()),
+		observations: v.optional(v.string()),
+		active_trades: v.optional(v.string()),
+		adjustments: v.optional(v.string()),
+		review: v.optional(v.string()),
+		mistakes: v.optional(v.string()),
+		emotion_rating: v.optional(v.number()),
 		created_at: v.optional(v.string())
 	})
 		.index('by_user', ['userId'])

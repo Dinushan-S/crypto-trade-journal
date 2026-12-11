@@ -29,7 +29,15 @@ export const upsertSession = mutation({
 		net_pnl: v.optional(v.number()),
 		what_right: v.optional(v.string()),
 		what_wrong: v.optional(v.string()),
-		tomorrow_plan: v.optional(v.string())
+		tomorrow_plan: v.optional(v.string()),
+		key_levels: v.optional(v.string()),
+		plan: v.optional(v.string()),
+		observations: v.optional(v.string()),
+		active_trades: v.optional(v.string()),
+		adjustments: v.optional(v.string()),
+		review: v.optional(v.string()),
+		mistakes: v.optional(v.string()),
+		emotion_rating: v.optional(v.number())
 	},
 	handler: async (ctx, args) => {
 		const userId = await getAuthUserId(ctx);

@@ -164,7 +164,7 @@
 					<textarea
 						name="watchlist"
 						placeholder="Coins/pairs to watch today and why..."
-						value={data.pre?.watchlist ?? ''}
+						value={data.pre?.watchlist?.join('\n') ?? ''}
 						class="textarea"
 					></textarea>
 				</div>
@@ -186,7 +186,7 @@
 					<textarea
 						name="notes"
 						placeholder="News events, macro context, anything else relevant..."
-						value={data.pre?.notes ?? ''}
+						value={data.pre?.session_notes ?? ''}
 						class="textarea"
 					></textarea>
 				</div>
@@ -254,7 +254,7 @@
 					<textarea
 						name="notes"
 						placeholder="Anything else worth noting mid-session..."
-						value={data.tcl?.notes ?? ''}
+						value={data.tcl?.session_notes ?? ''}
 						class="textarea"
 					></textarea>
 				</div>
@@ -312,7 +312,7 @@
 					<textarea
 						name="lessons"
 						placeholder="What would you do differently? Key takeaways for next session..."
-						value={data.post?.lessons ?? ''}
+						value={data.post?.what_right ?? ''}
 						class="textarea"
 					></textarea>
 				</div>
@@ -361,7 +361,7 @@
 					<textarea
 						name="notes"
 						placeholder="Any other post-session thoughts..."
-						value={data.post?.notes ?? ''}
+						value={data.post?.session_notes ?? ''}
 						class="textarea"
 					></textarea>
 				</div>

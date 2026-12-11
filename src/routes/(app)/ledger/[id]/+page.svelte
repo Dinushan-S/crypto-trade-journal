@@ -497,11 +497,9 @@
 								class="tabular-nums"
 								style="font-size:0.95rem;font-weight:700;color:var(--text-primary);"
 							>
-								{tracking?.releasedUsd > 0 ? `$${tracking.releasedUsd.toFixed(2)}` : '—'}
+								{tracking?.releasedUsd ? `$${tracking.releasedUsd.toFixed(2)}` : '—'}
 							</div>
-							{#if tracking?.releasedLkr > 0}<div
-									style="font-size:0.75rem;color:var(--text-muted);"
-								>
+							{#if tracking?.releasedLkr}<div style="font-size:0.75rem;color:var(--text-muted);">
 									LKR {tracking.releasedLkr.toLocaleString('en-US', { maximumFractionDigits: 0 })}
 								</div>{/if}
 						</div>

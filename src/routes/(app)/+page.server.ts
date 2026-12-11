@@ -36,7 +36,7 @@ export const load: PageServerLoad = async ({ locals: { convex }, cookies }) => {
 		coin: t.coin,
 		position: t.position,
 		entry_price: t.entry_price ?? null,
-		pnl: t.pnl,
+		pnl: t.pnl ?? 0,
 		date: t.date,
 		win: t.win,
 		loss: t.loss,
